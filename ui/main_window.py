@@ -1,0 +1,139 @@
+"""Main window: tab host, live resource readouts, and clean shutdown."""
+
+from __future__ import annotations
+
+import logging
+
+import psutil
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QTabWidget,
+)
+
+from config import Config
+from server_manager import ERROR, RUNNING, STARTING, STOPPED, ServerManager
+from ui.hf_tab import HfTab
+from ui.local_tab import LocalTab
+from ui.logs_tab import LogsTab
+
+log = logging.getLogger(__name__)
+
+BADGE_STYLES = {
+    STOPPED: "color: #9aa0a6;",
+    STARTING: "color: #f0b429;",
+    RUNNING: "color: #34a853; font-weight: 600;",
+    ERROR: "color: #ea4335; font-weight: 600;",
+}
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, config: Config) -> None:
+        super().__init__()
+        self.config = config
+        self.server = ServerManager(self)
+        self._nvml_handle = None
+        self._nvml = None
+
+        self.setWindowTitle("llama-manager — server controller & GGUF models")
+        self.resize(1200, 780)
+
+        self.local_tab = LocalTab(config, self.server)
+        self.hf_tab = HfTab(config)
+        self.logs_tab = LogsTab()
+
+        tabs = QTabWidget()
+        tabs.addTab(self.local_tab, "Local Models")
+        tabs.addTab(self.hf_tab, "Hugging Face")
+        tabs.addTab(self.logs_tab, "Logs")
+        self.setCentralWidget(tabs)
+
+        self._build_status_bar()
+        self._connect_signals()
+        self._init_gpu()
+
+        self._stats_timer = QTimer(self)
+        self._stats_timer.timeout.connect(self._update_stats)
+        self._stats_timer.start(1000)
+        self._update_stats()
+
+    # -- status bar ------------------------------------------------------
+
+    def _build_status_bar(self) -> None:
+        self.ram_label = QLabel("RAM —")
+        self.gpu_label = QLabel("VRAM —")
+        self.badge_label = QLabel(STOPPED)
+        self.badge_label.setStyleSheet(BADGE_STYLES[STOPPED])
+
+        bar = self.statusBar()
+        bar.addPermanentWidget(self.ram_label)
+        bar.addPermanentWidget(self.gpu_label)
+        bar.addPermanentWidget(QLabel("Server:"))
+        bar.addPermanentWidget(self.badge_label)
+
+    def _connect_signals(self) -> None:
+        self.server.log_line.connect(self.logs_tab.append_line)
+        self.server.status_changed.connect(self._on_status_changed)
+        self.server.error.connect(self._on_server_error)
+        self.hf_tab.download_completed.connect(self.local_tab.refresh_models)
+
+    def _on_status_changed(self, state: str) -> None:
+        self.badge_label.setText(state)
+        self.badge_label.setStyleSheet(BADGE_STYLES.get(state, ""))
+        self.local_tab.on_status_changed(state)
+
+    def _on_server_error(self, message: str) -> None:
+        log.warning("server error: %s", message)
+        QMessageBox.warning(self, "llama-server", message)
+
+    # -- resources -------------------------------------------------------
+
+    def _init_gpu(self) -> None:
+        try:
+            import pynvml
+
+            pynvml.nvmlInit()
+            self._nvml = pynvml
+            self._nvml_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+        except Exception as exc:  # noqa: BLE001 - GPU is optional
+            log.info("No NVIDIA GPU telemetry available: %s", exc)
+            self._nvml = None
+            self._nvml_handle = None
+            self.gpu_label.hide()
+
+    def _update_stats(self) -> None:
+        memory = psutil.virtual_memory()
+        self.ram_label.setText(
+            f"RAM {memory.used / 1024 ** 3:.1f} / {memory.total / 1024 ** 3:.1f} GB ({memory.percent:.0f}%)"
+        )
+
+        if self._nvml is None or self._nvml_handle is None:
+            return
+        try:
+            info = self._nvml.nvmlDeviceGetMemoryInfo(self._nvml_handle)
+        except Exception as exc:  # noqa: BLE001 - driver may reset
+            log.warning("GPU telemetry stopped: %s", exc)
+            self._nvml = None
+            self.gpu_label.hide()
+            return
+        used_gb = info.used / 1024 ** 3
+        total_gb = info.total / 1024 ** 3
+        percent = (info.used / info.total * 100) if info.total else 0
+        self.gpu_label.setText(f"VRAM {used_gb:.1f} / {total_gb:.1f} GB ({percent:.0f}%)")
+
+    # -- shutdown --------------------------------------------------------
+
+    def closeEvent(self, event) -> None:
+        if self.server.is_active:
+            log.info("Stopping llama-server before exit")
+            self.local_tab.shutdown()
+        self.hf_tab.cancel_all()
+        self._stats_timer.stop()
+        if self._nvml is not None:
+            try:
+                self._nvml.nvmlShutdown()
+            except Exception as exc:  # noqa: BLE001
+                log.info("nvmlShutdown failed: %s", exc)
+        event.accept()

@@ -1,0 +1,476 @@
+"""Local model browser, launch parameters, and server controls."""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config import Config
+from server_manager import RUNNING, STARTING, STOPPED, ServerManager
+
+QUANT_RE = re.compile(
+    r"(IQ\d+_[A-Z0-9]+|Q\d+_K_[A-Z0-9]+|Q\d+_K|Q\d+_\d+|Q\d+|BF16|F16|F32)",
+    re.IGNORECASE,
+)
+CTX_PRESETS = ["2048", "4096", "8192", "16384", "32768", "65536"]
+SIDECAR_SUFFIXES = {".json", ".txt", ".model", ".vocab"}
+
+
+def detect_quant(filename: str) -> str:
+    match = QUANT_RE.search(filename)
+    return match.group(1).upper() if match else "?"
+
+
+def human_gb(size_bytes: int) -> str:
+    return f"{size_bytes / 1024 ** 3:.2f}"
+
+
+class LocalTab(QWidget):
+    def __init__(self, config: Config, server: ServerManager, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.config = config
+        self.server = server
+        self._rows: list[Path] = []
+        self._loading = False
+        self._active_model: str | None = None
+        self._active_url: str | None = None
+
+        self._build_ui()
+        self._restore_paths()
+        self.refresh_models()
+        self._update_controls()
+
+    # -- construction ----------------------------------------------------
+
+    def _build_ui(self) -> None:
+        self.binary_edit = QLineEdit()
+        self.binary_edit.setPlaceholderText("/path/to/llama-server")
+        self.binary_edit.editingFinished.connect(self._on_binary_changed)
+        binary_button = QPushButton("Browse…")
+        binary_button.clicked.connect(self._pick_binary)
+
+        self.models_edit = QLineEdit()
+        self.models_edit.setPlaceholderText("/path/to/models")
+        self.models_edit.editingFinished.connect(self._on_models_dir_changed)
+        models_button = QPushButton("Browse…")
+        models_button.clicked.connect(self._pick_models_dir)
+
+        refresh_button = QPushButton("Refresh")
+        refresh_button.clicked.connect(self.refresh_models)
+
+        top_bar = QHBoxLayout()
+        top_bar.addWidget(QLabel("llama-server"))
+        top_bar.addWidget(self.binary_edit, 2)
+        top_bar.addWidget(binary_button)
+        top_bar.addSpacing(12)
+        top_bar.addWidget(QLabel("Models"))
+        top_bar.addWidget(self.models_edit, 2)
+        top_bar.addWidget(models_button)
+        top_bar.addWidget(refresh_button)
+
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.addWidget(self._build_model_table())
+        splitter.addWidget(self._build_param_panel())
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(top_bar)
+        layout.addWidget(splitter, 1)
+
+    def _build_model_table(self) -> QWidget:
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Model", "Size (GB)", "Quant", ""])
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        self.table.itemSelectionChanged.connect(self._on_model_selected)
+
+        container = QWidget()
+        box = QVBoxLayout(container)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(QLabel("Local .gguf models"))
+        box.addWidget(self.table)
+        return container
+
+    def _build_param_panel(self) -> QWidget:
+        self.ngl_spin = QSpinBox()
+        self.ngl_spin.setRange(0, 999)
+        self.ngl_spin.setValue(99)
+
+        self.ctx_combo = QComboBox()
+        self.ctx_combo.setEditable(True)
+        self.ctx_combo.addItems(CTX_PRESETS)
+
+        self.batch_spin = QSpinBox()
+        self.batch_spin.setRange(1, 8192)
+        self.batch_spin.setValue(512)
+
+        self.threads_spin = QSpinBox()
+        self.threads_spin.setRange(1, max(2, (os.cpu_count() or 2) * 2))
+        self.threads_spin.setValue(max(1, (os.cpu_count() or 2) // 2))
+
+        self.host_edit = QLineEdit("127.0.0.1")
+        self.port_spin = QSpinBox()
+        self.port_spin.setRange(1, 65535)
+        self.port_spin.setValue(8080)
+
+        self.flash_attn_check = QCheckBox("Flash attention (-fa on)")
+        self.flash_attn_check.setChecked(True)
+
+        self.extra_edit = QLineEdit()
+        self.extra_edit.setPlaceholderText("--mlock --cache-type-k q8_0")
+
+        self.preview_edit = QLineEdit()
+        self.preview_edit.setReadOnly(True)
+        self.preview_edit.setPlaceholderText("Select a model to preview the command")
+
+        self.start_button = QPushButton("Start Server")
+        self.start_button.clicked.connect(self._toggle_server)
+        self.web_button = QPushButton("Open Web UI")
+        self.web_button.clicked.connect(self._open_web_ui)
+        self.web_button.setEnabled(False)
+
+        form = QFormLayout()
+        form.addRow("GPU layers (-ngl)", self.ngl_spin)
+        form.addRow("Context size (-c)", self.ctx_combo)
+        form.addRow("Batch size (-b)", self.batch_spin)
+        form.addRow("CPU threads (-t)", self.threads_spin)
+        form.addRow("Host (--host)", self.host_edit)
+        form.addRow("Port (--port)", self.port_spin)
+        form.addRow("", self.flash_attn_check)
+        form.addRow("Extra flags", self.extra_edit)
+
+        group = QGroupBox("Launch parameters")
+        group.setLayout(form)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.web_button)
+        buttons.addStretch(1)
+
+        container = QWidget()
+        box = QVBoxLayout(container)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(group)
+        box.addWidget(QLabel("Command preview"))
+        box.addWidget(self.preview_edit)
+        box.addLayout(buttons)
+        box.addStretch(1)
+
+        for widget in (self.ngl_spin, self.batch_spin, self.threads_spin, self.port_spin):
+            widget.valueChanged.connect(self._on_param_committed)
+        self.ctx_combo.currentTextChanged.connect(self._on_param_committed)
+        self.flash_attn_check.toggled.connect(self._on_param_committed)
+        # Text fields preview live but only persist on focus loss / Enter.
+        self.host_edit.textChanged.connect(self._update_controls)
+        self.extra_edit.textChanged.connect(self._update_controls)
+        self.host_edit.editingFinished.connect(self._on_param_committed)
+        self.extra_edit.editingFinished.connect(self._on_param_committed)
+        return container
+
+    # -- paths -----------------------------------------------------------
+
+    def _restore_paths(self) -> None:
+        self.binary_edit.setText(self.config.llama_server_path)
+        self.models_edit.setText(self.config.models_dir)
+
+    def _pick_binary(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Select llama-server binary")
+        if path:
+            self.binary_edit.setText(path)
+            self._on_binary_changed()
+
+    def _pick_models_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Select models directory")
+        if path:
+            self.models_edit.setText(path)
+            self._on_models_dir_changed()
+
+    def _on_binary_changed(self) -> None:
+        self.config.llama_server_path = self.binary_edit.text().strip()
+        self._update_controls()
+
+    def _on_models_dir_changed(self) -> None:
+        self.config.models_dir = self.models_edit.text().strip()
+        self.refresh_models()
+
+    # -- model list ------------------------------------------------------
+
+    def refresh_models(self) -> None:
+        selected = self._selected_path()
+        self.table.setRowCount(0)
+        self._rows.clear()
+
+        models_dir = Path(self.config.models_dir).expanduser() if self.config.models_dir else None
+        if models_dir is None or not models_dir.is_dir():
+            self._update_controls()
+            return
+
+        try:
+            found = sorted(
+                (
+                    path
+                    for path in models_dir.rglob("*.gguf")
+                    if path.is_file() and "mmproj" not in path.name.lower()
+                ),
+                key=lambda path: path.name.lower(),
+            )
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot scan models", f"Failed to scan {models_dir}:\n{exc}")
+            return
+
+        for row, path in enumerate(found):
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            self.table.insertRow(row)
+            name_item = QTableWidgetItem(path.name)
+            name_item.setData(Qt.UserRole, str(path))
+            name_item.setToolTip(str(path))
+            self.table.setItem(row, 0, name_item)
+            self.table.setItem(row, 1, QTableWidgetItem(human_gb(size)))
+            self.table.setItem(row, 2, QTableWidgetItem(detect_quant(path.name)))
+            delete_button = QPushButton("Delete")
+            delete_button.clicked.connect(lambda _=False, p=path: self._delete_model(p))
+            self.table.setCellWidget(row, 3, delete_button)
+            self._rows.append(path)
+
+        if selected:
+            self._select_path(selected)
+        self._update_controls()
+
+    def _selected_path(self) -> Path | None:
+        items = self.table.selectedItems()
+        if not items:
+            return None
+        data = self.table.item(items[0].row(), 0).data(Qt.UserRole)
+        return Path(data) if data else None
+
+    def _select_path(self, path: Path) -> None:
+        for row, candidate in enumerate(self._rows):
+            if candidate == path:
+                self.table.selectRow(row)
+                return
+
+    def _delete_model(self, path: Path) -> None:
+        if self._active_model == str(path) and self.server.state in (STARTING, RUNNING):
+            QMessageBox.warning(
+                self, "Server is using this model",
+                "Stop the server before deleting the model it is running.",
+            )
+            return
+
+        try:
+            sidecars = self._sidecar_files(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "Cannot read folder", f"Failed to list {path.parent}:\n{exc}")
+            return
+
+        targets = [path, *sidecars]
+        try:
+            size = human_gb(path.stat().st_size)
+        except OSError:
+            size = "?"
+        listing = "\n".join(f"  {target.name}" for target in targets)
+        extra = ""
+        if sidecars:
+            extra = (
+                f"\n\n{len(sidecars)} other file(s) in the same folder will also be deleted "
+                "(shown above)."
+            )
+        answer = QMessageBox.question(
+            self, "Delete model",
+            f"Delete {path.name} ({size} GB)?\n\nFiles to remove:\n{listing}{extra}"
+            "\n\nOther .gguf models in this folder are kept. This cannot be undone.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        failures = []
+        for target in targets:
+            try:
+                target.unlink()
+            except OSError as exc:
+                failures.append(f"{target.name}: {exc}")
+        if failures:
+            QMessageBox.warning(self, "Some files were not deleted", "\n".join(failures))
+        else:
+            self.config.delete_preset(str(path))
+        self.refresh_models()
+
+    @staticmethod
+    def _sidecar_files(path: Path) -> list[Path]:
+        """Files that belong to this model: mmproj projectors and small metadata files."""
+        sidecars = []
+        for sibling in path.parent.iterdir():
+            if sibling == path or not sibling.is_file():
+                continue
+            name = sibling.name.lower()
+            if name.endswith(".gguf"):
+                if "mmproj" in name:
+                    sidecars.append(sibling)
+                continue
+            if sibling.suffix.lower() in SIDECAR_SUFFIXES:
+                sidecars.append(sibling)
+        return sorted(sidecars)
+
+    # -- presets ---------------------------------------------------------
+
+    def _on_model_selected(self) -> None:
+        path = self._selected_path()
+        if path is None:
+            self._update_controls()
+            return
+        preset = self.config.get_preset(str(path))
+        self._loading = True
+        try:
+            self.ngl_spin.setValue(int(preset["ngl"]))
+            self.ctx_combo.setCurrentText(str(preset["ctx"]))
+            self.batch_spin.setValue(int(preset["batch"]))
+            self.threads_spin.setValue(int(preset["threads"]))
+            self.host_edit.setText(str(preset["host"]))
+            self.port_spin.setValue(int(preset["port"]))
+            self.flash_attn_check.setChecked(bool(preset["flash_attn"]))
+            self.extra_edit.setText(str(preset["extra_flags"]))
+        finally:
+            self._loading = False
+        self._update_controls()
+
+    def _on_param_committed(self, *_args) -> None:
+        self._update_controls()
+        path = self._selected_path()
+        if self._loading or path is None:
+            return
+        self.config.set_preset(str(path), self._current_preset())
+
+    def _current_preset(self) -> dict:
+        try:
+            ctx = int(self.ctx_combo.currentText())
+        except ValueError:
+            ctx = 4096
+        return {
+            "ngl": self.ngl_spin.value(),
+            "ctx": ctx,
+            "batch": self.batch_spin.value(),
+            "threads": self.threads_spin.value(),
+            "host": self.host_edit.text().strip(),
+            "port": self.port_spin.value(),
+            "flash_attn": self.flash_attn_check.isChecked(),
+            "extra_flags": self.extra_edit.text().strip(),
+        }
+
+    # -- command building ------------------------------------------------
+
+    def _build_args(self, model_path: Path) -> list[str] | None:
+        preset = self._current_preset()
+        if not preset["host"]:
+            return None
+        try:
+            extra = shlex.split(preset["extra_flags"])
+        except ValueError:
+            return None
+        args = [
+            "-m", str(model_path),
+            "-ngl", str(preset["ngl"]),
+            "-c", str(preset["ctx"]),
+            "-b", str(preset["batch"]),
+            "-t", str(preset["threads"]),
+            "--host", preset["host"],
+            "--port", str(preset["port"]),
+        ]
+        if preset["flash_attn"]:
+            args += ["-fa", "on"]
+        return args + extra
+
+    def _update_controls(self, *_args) -> None:
+        path = self._selected_path()
+        binary = self.config.llama_server_path
+        binary_ok = bool(binary) and os.path.isfile(binary) and os.access(binary, os.X_OK)
+
+        args = self._build_args(path) if path else None
+        if path and args:
+            self.preview_edit.setText(shlex.join([binary or "llama-server", *args]))
+        elif path:
+            self.preview_edit.setText("<invalid parameters: check host and extra flags>")
+        else:
+            self.preview_edit.setText("")
+
+        running = self.server.state in (STARTING, RUNNING)
+        if running:
+            self.start_button.setText("Stop Server")
+            self.start_button.setEnabled(True)
+        else:
+            self.start_button.setText("Start Server")
+            self.start_button.setEnabled(path is not None and args is not None and binary_ok)
+
+        self.web_button.setEnabled(self.server.state == RUNNING)
+
+    # -- server control --------------------------------------------------
+
+    def _toggle_server(self) -> None:
+        if self.server.state in (STARTING, RUNNING):
+            self.server.stop()
+            return
+        self._start_server()
+
+    def _start_server(self) -> None:
+        path = self._selected_path()
+        if path is None:
+            QMessageBox.warning(self, "No model selected", "Select a .gguf model first.")
+            return
+        args = self._build_args(path)
+        if args is None:
+            QMessageBox.warning(self, "Invalid parameters", "Check the host field and extra flags.")
+            return
+        host = self.host_edit.text().strip()
+        port = self.port_spin.value()
+        if self.server.start(self.config.llama_server_path, args, host, port):
+            self._active_model = str(path)
+            self._active_url = f"http://{host}:{port}"
+
+    def _open_web_ui(self) -> None:
+        if self._active_url:
+            QDesktopServices.openUrl(QUrl(self._active_url))
+
+    def on_status_changed(self, state: str) -> None:
+        if state == STOPPED:
+            self._active_model = None
+            self._active_url = None
+        self._update_controls()
+
+    def shutdown(self) -> None:
+        """Blocking stop used by the window close handler."""
+        self.server.shutdown(3000)
