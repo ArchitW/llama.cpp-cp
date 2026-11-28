@@ -1,0 +1,307 @@
+"""Hugging Face GGUF search, file listing, and download UI."""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config import Config
+from hf_worker import DownloadWorker, FilesWorker, SearchWorker
+
+log = logging.getLogger(__name__)
+
+
+def human_size(size_bytes: int) -> str:
+    if size_bytes <= 0:
+        return "?"
+    return f"{size_bytes / 1024 ** 3:.2f} GB"
+
+
+def human_speed(bytes_per_second: float) -> str:
+    if bytes_per_second <= 0:
+        return "—"
+    return f"{bytes_per_second / 1024 ** 2:.1f} MB/s"
+
+
+class HfTab(QWidget):
+    download_completed = Signal()
+
+    def __init__(self, config: Config, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.config = config
+        self._workers: set = set()
+        self._search_worker: SearchWorker | None = None
+        self._files_worker: FilesWorker | None = None
+        self._download_worker: DownloadWorker | None = None
+        self._repo_id: str | None = None
+        self._last_progress_time = 0.0
+        self._last_progress_bytes = 0
+        self._speed = 0.0
+
+        self._build_ui()
+
+    # -- construction ----------------------------------------------------
+
+    def _build_ui(self) -> None:
+        self.query_edit = QLineEdit()
+        self.query_edit.setPlaceholderText("Search GGUF repos on Hugging Face…")
+        self.query_edit.returnPressed.connect(self.start_search)
+        self.search_button = QPushButton("Search")
+        self.search_button.clicked.connect(self.start_search)
+
+        self.token_edit = QLineEdit()
+        self.token_edit.setEchoMode(QLineEdit.Password)
+        self.token_edit.setPlaceholderText("HF token (optional)")
+        self.token_edit.setText(self.config.hf_token)
+        self.token_edit.setToolTip("Stored in ~/.config/llama-manager/config.json")
+        self.token_edit.editingFinished.connect(self._save_token)
+
+        search_row = QHBoxLayout()
+        search_row.addWidget(self.query_edit, 3)
+        search_row.addWidget(self.search_button)
+        search_row.addSpacing(12)
+        search_row.addWidget(QLabel("Token"))
+        search_row.addWidget(self.token_edit, 1)
+
+        self.repo_table = QTableWidget(0, 4)
+        self.repo_table.setHorizontalHeaderLabels(["Repository", "Downloads", "Likes", "Last modified"])
+        self.repo_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.repo_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.repo_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.repo_table.verticalHeader().setVisible(False)
+        repo_header = self.repo_table.horizontalHeader()
+        repo_header.setSectionResizeMode(0, QHeaderView.Stretch)
+        for column in (1, 2, 3):
+            repo_header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        self.repo_table.itemSelectionChanged.connect(self._on_repo_selected)
+
+        self.files_table = QTableWidget(0, 3)
+        self.files_table.setHorizontalHeaderLabels(["File", "Size", ""])
+        self.files_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.files_table.verticalHeader().setVisible(False)
+        files_header = self.files_table.horizontalHeader()
+        files_header.setSectionResizeMode(0, QHeaderView.Stretch)
+        files_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        files_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.status_label = QLabel("Idle")
+        self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.clicked.connect(self._cancel_download)
+
+        download_row = QHBoxLayout()
+        download_row.addWidget(self.progress_bar, 3)
+        download_row.addWidget(self.status_label, 2)
+        download_row.addWidget(self.cancel_button)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(search_row)
+        layout.addWidget(QLabel("Repositories"))
+        layout.addWidget(self.repo_table, 3)
+        layout.addWidget(QLabel("GGUF files in selected repository"))
+        layout.addWidget(self.files_table, 2)
+        layout.addLayout(download_row)
+
+    def _save_token(self) -> None:
+        self.config.hf_token = self.token_edit.text()
+
+    # -- search ----------------------------------------------------------
+
+    def start_search(self) -> None:
+        if self._search_worker is not None:
+            return
+        self.search_button.setEnabled(False)
+        self.status_label.setText("Searching…")
+        worker = SearchWorker(self.query_edit.text(), self.config.hf_token, self)
+        worker.results.connect(self._on_search_results)
+        worker.failed.connect(self._on_worker_failed)
+        worker.finished.connect(lambda: self._finish_search(worker))
+        self._search_worker = worker
+        self._track(worker)
+        worker.start()
+
+    def _finish_search(self, worker: SearchWorker) -> None:
+        if self._search_worker is worker:
+            self._search_worker = None
+        self.search_button.setEnabled(True)
+        self._untrack(worker)
+
+    def _on_search_results(self, rows: list) -> None:
+        self.repo_table.setRowCount(0)
+        self.files_table.setRowCount(0)
+        self._repo_id = None
+        for row_index, row in enumerate(rows):
+            self.repo_table.insertRow(row_index)
+            repo_item = QTableWidgetItem(row["repo_id"])
+            repo_item.setData(Qt.UserRole, row["repo_id"])
+            self.repo_table.setItem(row_index, 0, repo_item)
+            self.repo_table.setItem(row_index, 1, QTableWidgetItem(f"{row['downloads']:,}"))
+            self.repo_table.setItem(row_index, 2, QTableWidgetItem(f"{row['likes']:,}"))
+            modified = row["last_modified"]
+            self.repo_table.setItem(
+                row_index, 3,
+                QTableWidgetItem(modified.strftime("%Y-%m-%d") if modified else "?"),
+            )
+        self.status_label.setText(f"{len(rows)} repositories" if rows else "No GGUF repositories found")
+
+    # -- file listing ----------------------------------------------------
+
+    def _on_repo_selected(self) -> None:
+        items = self.repo_table.selectedItems()
+        if not items:
+            return
+        repo_id = self.repo_table.item(items[0].row(), 0).data(Qt.UserRole)
+        if not repo_id or repo_id == self._repo_id:
+            return
+        self._repo_id = repo_id
+        self.files_table.setRowCount(0)
+        if self._files_worker is not None:
+            self._files_worker.cancel()
+
+        worker = FilesWorker(repo_id, self.config.hf_token, self)
+        worker.results.connect(self._on_files_results)
+        worker.failed.connect(self._on_worker_failed)
+        worker.finished.connect(lambda: self._finish_files(worker))
+        self._files_worker = worker
+        self._track(worker)
+        self.status_label.setText(f"Listing files in {repo_id}…")
+        worker.start()
+
+    def _finish_files(self, worker: FilesWorker) -> None:
+        if self._files_worker is worker:
+            self._files_worker = None
+        self._untrack(worker)
+
+    def _on_files_results(self, rows: list) -> None:
+        self.files_table.setRowCount(0)
+        for row_index, row in enumerate(rows):
+            self.files_table.insertRow(row_index)
+            self.files_table.setItem(row_index, 0, QTableWidgetItem(row["filename"]))
+            self.files_table.setItem(row_index, 1, QTableWidgetItem(human_size(row["size"])))
+            download_button = QPushButton("Download")
+            download_button.clicked.connect(
+                lambda _=False, name=row["filename"]: self._start_download(name)
+            )
+            self.files_table.setCellWidget(row_index, 2, download_button)
+        self.status_label.setText(f"{len(rows)} .gguf files" if rows else "No .gguf files in this repo")
+
+    # -- download --------------------------------------------------------
+
+    def _start_download(self, filename: str) -> None:
+        if self._download_worker is not None:
+            QMessageBox.information(self, "Download in progress", "Wait for the current download or cancel it.")
+            return
+        if not self._repo_id:
+            return
+        models_dir = self.config.models_dir
+        if not models_dir:
+            QMessageBox.warning(
+                self, "No models directory",
+                "Set a models directory in the Local Models tab before downloading.",
+            )
+            return
+
+        self._save_token()
+        self._last_progress_time = time.monotonic()
+        self._last_progress_bytes = 0
+        self._speed = 0.0
+        self.progress_bar.setValue(0)
+        self.cancel_button.setEnabled(True)
+        self.status_label.setText(f"Downloading {Path(filename).name}…")
+
+        worker = DownloadWorker(self._repo_id, filename, models_dir, self.config.hf_token, self)
+        worker.progress.connect(self._on_download_progress)
+        worker.downloaded.connect(self._on_downloaded)
+        worker.cancelled.connect(self._on_download_cancelled)
+        worker.failed.connect(self._on_worker_failed)
+        worker.finished.connect(lambda: self._finish_download(worker))
+        self._download_worker = worker
+        self._track(worker)
+        worker.start()
+
+    def _on_download_progress(self, done: int, total: int) -> None:
+        if total > 0:
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(int(done * 100 / total))
+            fraction = f"{human_size(done)} / {human_size(total)}"
+        else:
+            self.progress_bar.setRange(0, 0)
+            fraction = human_size(done)
+
+        now = time.monotonic()
+        elapsed = now - self._last_progress_time
+        if elapsed >= 0.5:
+            delta = done - self._last_progress_bytes
+            instant = delta / elapsed if delta > 0 else 0.0
+            self._speed = instant if self._speed == 0 else 0.7 * self._speed + 0.3 * instant
+            self._last_progress_time = now
+            self._last_progress_bytes = done
+        self.status_label.setText(f"{fraction} · {human_speed(self._speed)}")
+
+    def _on_downloaded(self, path: str) -> None:
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(100)
+        self.status_label.setText(f"Saved {Path(path).name}")
+        self.download_completed.emit()
+
+    def _on_download_cancelled(self) -> None:
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.status_label.setText("Download cancelled (partial file kept for resume)")
+
+    def _finish_download(self, worker: DownloadWorker) -> None:
+        if self._download_worker is worker:
+            self._download_worker = None
+        self.cancel_button.setEnabled(False)
+        self._untrack(worker)
+
+    def _cancel_download(self) -> None:
+        if self._download_worker is not None:
+            self.cancel_button.setEnabled(False)
+            self.status_label.setText("Cancelling…")
+            self._download_worker.cancel()
+
+    # -- shared ----------------------------------------------------------
+
+    def _on_worker_failed(self, message: str) -> None:
+        self.status_label.setText(message)
+        QMessageBox.warning(self, "Request failed", message)
+
+    def _track(self, worker) -> None:
+        self._workers.add(worker)
+
+    def _untrack(self, worker) -> None:
+        self._workers.discard(worker)
+        worker.deleteLater()
+
+    def cancel_all(self) -> None:
+        """Cancel in-flight work and wait briefly, for application shutdown."""
+        workers = list(self._workers)
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            if worker.wait(5000):
+                continue
+            # Last resort: a QThread destroyed while running crashes the process.
+            log.warning("Worker %s did not stop in 5 s; terminating", type(worker).__name__)
+            worker.terminate()
+            worker.wait(1000)
