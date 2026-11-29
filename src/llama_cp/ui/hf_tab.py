@@ -82,7 +82,7 @@ class HfTab(QWidget):
         self.token_edit.setEchoMode(QLineEdit.Password)
         self.token_edit.setPlaceholderText("HF token (optional)")
         self.token_edit.setText(self.config.hf_token)
-        self.token_edit.setToolTip("Stored in ~/.config/llama-manager/config.json")
+        self.token_edit.setToolTip("Stored in ~/.config/llama-control-panel/config.json")
         self.token_edit.editingFinished.connect(self._save_token)
 
         search_row = QHBoxLayout()

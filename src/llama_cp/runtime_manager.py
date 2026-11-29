@@ -20,7 +20,7 @@ from pathlib import Path
 REPO = "ggml-org/llama.cpp"
 GIT_URL = "https://github.com/ggml-org/llama.cpp.git"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=10"
-USER_AGENT = "llama-manager"
+USER_AGENT = "llama-control-panel"
 
 BACKENDS = ("cpu", "vulkan", "cuda12", "cuda13", "rocm")
 BACKEND_LABELS = {

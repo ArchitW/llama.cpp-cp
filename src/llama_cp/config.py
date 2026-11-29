@@ -1,6 +1,6 @@
-"""Persistent JSON configuration for llama-manager.
+"""Persistent JSON configuration for llama control panel.
 
-Config lives at ~/.config/llama-manager/config.json and holds the llama-server
+Config lives at ~/.config/llama-control-panel/config.json and holds the llama-server
 path, the models directory, an optional Hugging Face token, and per-model
 launch presets. Writes are atomic; a corrupt file is preserved, not discarded.
 """
@@ -17,7 +17,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-CONFIG_DIR = Path.home() / ".config" / "llama-manager"
+CONFIG_DIR = Path.home() / ".config" / "llama-control-panel"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
 DEFAULT_PRESET: dict[str, Any] = {
@@ -31,7 +31,7 @@ DEFAULT_PRESET: dict[str, Any] = {
     "extra_flags": "",
 }
 
-DEFAULT_RUNTIME_ROOT = Path.home() / ".local" / "share" / "llama-manager"
+DEFAULT_RUNTIME_ROOT = Path.home() / ".local" / "share" / "llama-control-panel"
 
 DEFAULTS: dict[str, Any] = {
     "llama_server_path": "",

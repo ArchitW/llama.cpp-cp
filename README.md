@@ -1,14 +1,14 @@
-# llama.cpp-cp
+# llama control panel
 
-![llama.cpp-cp](intro.png)
+![llama control panel](intro.png)
 
-**A control panel for llama.cpp.** llama.cpp-cp is a native Linux desktop app that
+**A control panel for llama.cpp.** llama control panel is a native Linux desktop app that
 manages your local GGUF models and acts as a front end for `llama-server` — launch it
 with the right parameters, watch its logs, and keep your model library organised,
 without touching a terminal.
 
 It is a **server controller and model manager**, not a chat client. There is no chat
-UI and no inference proxying; llama.cpp-cp starts and stops `llama-server` and leaves
+UI and no inference proxying; llama control panel starts and stops `llama-server` and leaves
 the talking to the server's own web UI.
 
 ## Features
@@ -97,14 +97,14 @@ files, including subfolders.
 
 ## Configuration
 
-`~/.config/llama-manager/config.json`:
+`~/.config/llama-control-panel/config.json`:
 
 ```json
 {
   "llama_server_path": "/home/you/Code/llama.cpp/build/bin/llama-server",
   "models_dir": "/home/you/models",
   "hf_token": "",
-  "runtime_root": "~/.local/share/llama-manager",
+  "runtime_root": "~/.local/share/llama-control-panel",
   "model_presets": {
     "/home/you/models/TinyLlama-1.1B.Q4_K_M.gguf": {
       "ngl": 99, "ctx": 4096, "batch": 512, "threads": 12,

@@ -1,1 +1,1 @@
-"""Widget package for llama-manager."""
+"""Widget package for llama control panel."""

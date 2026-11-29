@@ -39,7 +39,7 @@ class MainWindow(QMainWindow):
         self._nvml = None
         self._vram_total_gib = 0.0
 
-        self.setWindowTitle("llama-manager — server controller & GGUF models")
+        self.setWindowTitle("llama control panel — server controller & GGUF models")
         self.resize(1200, 780)
 
         self.local_tab = LocalTab(config, self.server)

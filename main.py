@@ -64,7 +64,7 @@ def main() -> int:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     app = QApplication(sys.argv)
-    app.setApplicationName("llama-manager")
+    app.setApplicationName("llama control panel")
     app.setStyle("Fusion")
     app.setPalette(dark_palette())
     app.setStyleSheet(STYLESHEET)
