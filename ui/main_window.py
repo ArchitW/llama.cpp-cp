@@ -114,6 +114,7 @@ class MainWindow(QMainWindow):
 
     def _push_budget(self) -> None:
         self.local_tab.set_budget(self._vram_total_gib, psutil.virtual_memory().available / 1024 ** 3)
+        self.hf_tab.set_vram_total_gib(self._vram_total_gib)
 
     def _update_stats(self) -> None:
         memory = psutil.virtual_memory()
