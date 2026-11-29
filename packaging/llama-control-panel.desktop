@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=llama control panel
+GenericName=llama.cpp Server Controller
+Comment=Manage GGUF models and launch llama-server
+Exec=AppRun
+Icon=llama-control-panel
+Terminal=false
+Categories=Utility;
+Keywords=llama;gguf;llm;server;
+StartupWMClass=llama control panel

@@ -174,6 +174,18 @@ tests/                     GGUF reader, estimator, panel, hf, profiles, runtime 
 ./tests/run_all.sh
 ```
 
+## Build an AppImage
+
+```sh
+./packaging/build_appimage.sh
+```
+
+The script builds inside `python:3.12-slim-bookworm` by default; the resulting AppImage
+needs glibc 2.34 or newer (Ubuntu 22.04+). It writes
+`dist/llama-control-panel-<version>-x86_64.AppImage` and installs a `.desktop` entry
+plus icon under `~/.local/share` (skip with `--no-install`). Use `--local` to build on
+the host instead of Docker.
+
 ## Known limitations
 
 - No readiness timeout: if `llama-server` never prints a listener line, the state stays
@@ -184,4 +196,3 @@ tests/                     GGUF reader, estimator, panel, hf, profiles, runtime 
   fraction when `-ngl < block_count`; both are approximations, not measurements. It does
   not model `--no-kv-offload`, mmap, swap, or MoE compute buffers.
 - One server at a time, one download at a time.
-- No packaging (AppImage / `.desktop` file) yet.
