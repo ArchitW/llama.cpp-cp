@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QLineEdit,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -175,9 +176,13 @@ class AdvancedTab(QWidget):
             box.addWidget(g)
         box.addStretch(1)
 
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(root)
+
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(root)
+        outer.addWidget(scroll)
 
         for widget in (
             self.ubatch_spin, self.threads_batch_spin, self.parallel_spin,

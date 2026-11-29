@@ -70,7 +70,7 @@ def main() -> int:
     app.setStyleSheet(STYLESHEET)
 
     window = MainWindow(Config())
-    window.show()
+    window.showMaximized()
 
     # Qt does not run Python signal handlers on its own; a periodic no-op
     # timer gives the interpreter a chance so Ctrl+C closes the app cleanly.

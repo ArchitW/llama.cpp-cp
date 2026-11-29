@@ -40,6 +40,7 @@ class MainWindow(QMainWindow):
         self._vram_total_gib = 0.0
 
         self.setWindowTitle("llama control panel — server controller & GGUF models")
+        self.setMinimumSize(900, 600)
         self.resize(1200, 780)
 
         self.local_tab = LocalTab(config, self.server)

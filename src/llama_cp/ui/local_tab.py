@@ -248,6 +248,7 @@ class LocalTab(QWidget):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setWidget(inner)
 
         buttons = QHBoxLayout()
