@@ -142,3 +142,17 @@ Notes:
 - Archives are validated against path traversal and extracted with `filter="data"`
   (Python 3.12+) so symlinks cannot escape the install directory.
 - `WARNING: DEVIATION: adds a 4th tab and two modules not named in base.md.`
+
+## Feature: configuration profiles (29-11-26)
+
+Save named snapshots of the launch parameters (+ the selected model), list them with a
+live count, apply, and delete.
+
+| Task | Files | State |
+| --- | --- | --- |
+| P01 — `profiles` storage (list/save/get/delete/count, atomic) | `config.py` | done |
+| P02 — profiles group: table (Profile / Model / params), count, Save…/Apply/Delete | `ui/local_tab.py` | done |
+| P03 — save dialog (overwrite prompt), apply, delete confirm | `ui/local_tab.py` | done |
+| P04 — tests | `tests/test_profiles.py` | done |
+
+`WARNING: DEVIATION: adds a `profiles` config key and UI not named in base.md.`
