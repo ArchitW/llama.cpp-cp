@@ -75,11 +75,21 @@ check("tab: progress hidden", not tab.progress_bar.isVisible())
 
 # -- build hint flips when a checkout exists ---------------------------
 
-source = root / "source" / "llama.cpp"
+source = root / "llama.cpp"
 source.mkdir(parents=True)
 (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\n")
 tab._update_build_hint()
-check("tab: hint shows update", tab.build_button.text() == "Update & rebuild")
+check("tab: hint shows rebuild", tab.build_button.text() == "Rebuild")
+check("tab: update enabled with checkout", tab.update_button.isEnabled())
+
+# Update with nothing new leaves the tab idle and does not build.
+tab._on_up_to_date()
+check("tab: up to date clears busy", tab._busy is False)
+check("tab: up to date logged", "up to date" in tab.console.toPlainText())
+
+# No checkout -> update disabled.
+tab2 = RuntimeTab(Config(TMP / "config2.json"))
+check("tab: update disabled without checkout", not tab2.update_button.isEnabled())
 
 # -- missing build tools are reported, nothing starts ------------------
 

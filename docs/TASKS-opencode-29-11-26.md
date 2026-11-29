@@ -143,16 +143,41 @@ Notes:
   (Python 3.12+) so symlinks cannot escape the install directory.
 - `WARNING: DEVIATION: adds a 4th tab and two modules not named in base.md.`
 
-## Feature: configuration profiles (29-11-26)
+## Feature planned: configuration profiles (29-11-26)
 
-Save named snapshots of the launch parameters (+ the selected model), list them with a
-live count, apply, and delete.
+Not in `base.md`. Save named snapshots of the launch parameters, list them with a
+live count, apply them to the selected model, and delete them.
+
+Decisions:
+1. A profile stores **params + model path**; applying it selects that model too (if it
+   still exists) and loads its params.
+2. The profiles table lives in the **right pane of the Local Models tab** (no new tab).
+3. Saving an existing name **prompts to overwrite**.
 
 | Task | Files | State |
 | --- | --- | --- |
-| P01 — `profiles` storage (list/save/get/delete/count, atomic) | `config.py` | done |
-| P02 — profiles group: table (Profile / Model / params), count, Save…/Apply/Delete | `ui/local_tab.py` | done |
-| P03 — save dialog (overwrite prompt), apply, delete confirm | `ui/local_tab.py` | done |
-| P04 — tests | `tests/test_profiles.py` | done |
+| P01 — `profiles` storage (list/save/get/delete/count, atomic, corrupt-safe) | `config.py` | done |
+| P02 — profiles group: table (Profile / Model / params), count label, Save…/Apply/Delete | `ui/local_tab.py` | done |
+| P03 — save dialog (name + overwrite prompt), apply, delete confirm, refresh count | `ui/local_tab.py` | done |
+| P04 — tests: save/round-trip/apply/delete/count/duplicate-overwrite | `tests/test_profiles.py` | done |
+| P05 — docs + README | `docs/`, `README.md` | done |
 
-`WARNING: DEVIATION: adds a `profiles` config key and UI not named in base.md.`
+Notes:
+- Profiles are independent of the auto-saved per-model presets; applying one overwrites
+  the selected model's live params (and its preset on the next edit).
+- Deleting a profile is irreversible → confirmation dialog.
+- `WARNING: DEVIATION: adds a `profiles` config key and UI not named in base.md.`
+
+## Change: source build folder (29-11-26)
+
+`source_dir()` now returns `<install folder>/llama.cpp` instead of
+`<install folder>/source/llama.cpp` — the extra `source` level is gone. Tests and the
+runtime tab build hint were updated to match.
+
+## Change: explicit Update for source builds (29-11-26)
+
+The source box now has **Update** (enabled once a checkout exists) beside
+**Rebuild**. Update runs `git fetch`, checks `HEAD..origin/master` with
+`commits_behind()`, and only resets + rebuilds when there are new commits; otherwise it
+logs "Already up to date". New `UpdateWorker` in `runtime_workers.py`; `commits_behind()`
+in `runtime_manager.py`; covered by real-git tests.
