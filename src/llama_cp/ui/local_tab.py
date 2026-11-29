@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from llama_cp.config import Config
+from llama_cp.config import Config, DEFAULT_PRESET
 from llama_cp.gguf_meta import GgufError, GgufInfo, read_gguf_info
 from llama_cp.memory_estimator import classify, estimate_memory
 from llama_cp.runtime_manager import find_server_binary
@@ -70,6 +70,7 @@ class LocalTab(QWidget):
         self._ram_available_gib = 0.0
 
         self._build_ui()
+        self._load_preset(dict(DEFAULT_PRESET))
         self._restore_paths()
         self.refresh_models()
         self._update_controls()
