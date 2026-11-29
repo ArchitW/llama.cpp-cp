@@ -36,6 +36,7 @@ class MainWindow(QMainWindow):
         self.server = ServerManager(self)
         self._nvml_handle = None
         self._nvml = None
+        self._vram_total_gib = 0.0
 
         self.setWindowTitle("llama-manager — server controller & GGUF models")
         self.resize(1200, 780)
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._init_gpu()
 
+        self._push_budget()
         self._stats_timer = QTimer(self)
         self._stats_timer.timeout.connect(self._update_stats)
         self._stats_timer.start(1000)
@@ -97,14 +99,21 @@ class MainWindow(QMainWindow):
             pynvml.nvmlInit()
             self._nvml = pynvml
             self._nvml_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
+            self._vram_total_gib = (
+                pynvml.nvmlDeviceGetMemoryInfo(self._nvml_handle).total / 1024 ** 3
+            )
         except Exception as exc:  # noqa: BLE001 - GPU is optional
             log.info("No NVIDIA GPU telemetry available: %s", exc)
             self._nvml = None
             self._nvml_handle = None
             self.gpu_label.hide()
 
+    def _push_budget(self) -> None:
+        self.local_tab.set_budget(self._vram_total_gib, psutil.virtual_memory().available / 1024 ** 3)
+
     def _update_stats(self) -> None:
         memory = psutil.virtual_memory()
+        self.local_tab.set_budget(self._vram_total_gib, memory.available / 1024 ** 3)
         self.ram_label.setText(
             f"RAM {memory.used / 1024 ** 3:.1f} / {memory.total / 1024 ** 3:.1f} GB ({memory.percent:.0f}%)"
         )
