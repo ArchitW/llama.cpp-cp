@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from config import Config
 from gguf_meta import GgufError, GgufInfo, read_gguf_info
 from memory_estimator import classify, estimate_memory
+from runtime_manager import find_server_binary
 from server_manager import RUNNING, STARTING, STOPPED, ServerManager
 from ui.memory_panel import MemoryPanel
 
@@ -74,10 +75,16 @@ class LocalTab(QWidget):
 
     def _build_ui(self) -> None:
         self.binary_edit = QLineEdit()
-        self.binary_edit.setPlaceholderText("/path/to/llama-server")
+        self.binary_edit.setPlaceholderText("/path/to/llama-server or its parent folder")
+        self.binary_edit.setToolTip(
+            "Path to the llama-server binary, or a folder that contains it "
+            "(searched recursively)."
+        )
         self.binary_edit.editingFinished.connect(self._on_binary_changed)
-        binary_button = QPushButton("Browse…")
-        binary_button.clicked.connect(self._pick_binary)
+        binary_button = QPushButton("Folder…")
+        binary_button.clicked.connect(self._pick_binary_folder)
+        binary_file_button = QPushButton("Binary…")
+        binary_file_button.clicked.connect(self._pick_binary_file)
 
         self.models_edit = QLineEdit()
         self.models_edit.setPlaceholderText("/path/to/models")
@@ -92,6 +99,7 @@ class LocalTab(QWidget):
         top_bar.addWidget(QLabel("llama-server"))
         top_bar.addWidget(self.binary_edit, 2)
         top_bar.addWidget(binary_button)
+        top_bar.addWidget(binary_file_button)
         top_bar.addSpacing(12)
         top_bar.addWidget(QLabel("Models"))
         top_bar.addWidget(self.models_edit, 2)
@@ -215,11 +223,44 @@ class LocalTab(QWidget):
         self.binary_edit.setText(self.config.llama_server_path)
         self.models_edit.setText(self.config.models_dir)
 
-    def _pick_binary(self) -> None:
+    def _pick_binary_folder(self) -> None:
+        start = self.binary_edit.text().strip() or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(
+            self, "Select the llama-server parent folder", start
+        )
+        if not folder:
+            return
+        resolved = self._resolve_binary(folder)
+        if resolved is None:
+            QMessageBox.warning(
+                self, "llama-server not found",
+                f"No llama-server binary found under:\n{folder}\n\n"
+                "It is searched recursively; look for a file named 'llama-server'.",
+            )
+            return
+        self.binary_edit.setText(resolved)
+        self._on_binary_changed()
+
+    def _pick_binary_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Select llama-server binary")
-        if path:
-            self.binary_edit.setText(path)
-            self._on_binary_changed()
+        if not path:
+            return
+        self.binary_edit.setText(path)
+        self._on_binary_changed()
+
+    @staticmethod
+    def _resolve_binary(raw: str) -> str | None:
+        """Return the binary path from a file path or a parent folder."""
+        raw = raw.strip()
+        if not raw:
+            return None
+        path = Path(raw).expanduser()
+        if path.is_file():
+            return str(path)
+        if path.is_dir():
+            found = find_server_binary(path)
+            return str(found) if found else None
+        return None
 
     def _pick_models_dir(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Select models directory")
@@ -227,8 +268,18 @@ class LocalTab(QWidget):
             self.models_edit.setText(path)
             self._on_models_dir_changed()
 
+    def refresh_binary(self) -> None:
+        """Re-read the llama-server path after another tab changes it."""
+        self.binary_edit.setText(self.config.llama_server_path)
+        self._update_controls()
+
     def _on_binary_changed(self) -> None:
-        self.config.llama_server_path = self.binary_edit.text().strip()
+        raw = self.binary_edit.text().strip()
+        resolved = self._resolve_binary(raw)
+        self.config.llama_server_path = resolved or ""
+        # Normalise the field to the resolved binary so the preview is exact.
+        if resolved and resolved != raw:
+            self.binary_edit.setText(resolved)
         self._update_controls()
 
     def _on_models_dir_changed(self) -> None:

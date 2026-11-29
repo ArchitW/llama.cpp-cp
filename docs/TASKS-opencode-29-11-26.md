@@ -122,3 +122,23 @@ pane (no 4th tab), `-ngl` scales the estimate, KV type has its own combo.
 | M04 — committed tests | `tests/` | done |
 
 `WARNING: DEVIATION: adds modules and a tests/ directory not named in base.md.`
+
+## Feature added after the initial build: llama.cpp runtime manager (29-11-26)
+
+Not in `base.md`. Requested as a follow-up: install or build `llama-server` from the
+app instead of pointing at an existing binary. New 4th tab "llama.cpp".
+
+| Task | Files | State |
+| --- | --- | --- |
+| R01 — release asset selection, safe extraction, build plans, download | `runtime_manager.py` | done |
+| R02 — install/build/download QThread workers (cancel kills process group) | `runtime_workers.py` | done |
+| R03 — runtime tab: backend autodetect, precompiled install, source build, adopt | `ui/runtime_tab.py`, `ui/main_window.py`, `ui/local_tab.py`, `config.py` | done |
+| R04 — tests (pure logic + end-to-end file:// install) | `tests/test_runtime_manager.py`, `tests/test_runtime_tab.py` | done |
+
+Notes:
+- Backends: CPU, Vulkan, CUDA 12.8, CUDA 13.5, ROCm. Auto-detected from `nvidia-smi`
+  (CUDA 13.2 → CUDA 12.8 build, since 13.5 is the minimum for the 13.5 asset).
+- `runtime_root` config key defaults to `~/.local/share/llama-manager`.
+- Archives are validated against path traversal and extracted with `filter="data"`
+  (Python 3.12+) so symlinks cannot escape the install directory.
+- `WARNING: DEVIATION: adds a 4th tab and two modules not named in base.md.`

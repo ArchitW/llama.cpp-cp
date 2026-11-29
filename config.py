@@ -31,10 +31,13 @@ DEFAULT_PRESET: dict[str, Any] = {
     "extra_flags": "",
 }
 
+DEFAULT_RUNTIME_ROOT = Path.home() / ".local" / "share" / "llama-manager"
+
 DEFAULTS: dict[str, Any] = {
     "llama_server_path": "",
     "models_dir": "",
     "hf_token": "",
+    "runtime_root": "",
     "model_presets": {},
 }
 
@@ -114,6 +117,15 @@ class Config:
     @models_dir.setter
     def models_dir(self, value: str) -> None:
         self.set("models_dir", value)
+
+    @property
+    def runtime_root(self) -> str:
+        """Where llama.cpp installs and source checkouts live."""
+        return str(self.get("runtime_root") or DEFAULT_RUNTIME_ROOT)
+
+    @runtime_root.setter
+    def runtime_root(self, value: str) -> None:
+        self.set("runtime_root", value.strip())
 
     @property
     def hf_token(self) -> str:
