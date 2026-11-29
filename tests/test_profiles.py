@@ -26,7 +26,7 @@ GIB = 1024 ** 3
 
 PARAMS = {
     "ngl": 40, "ctx": 8192, "batch": 256, "threads": 4,
-    "host": "0.0.0.0", "port": 9000, "flash_attn": False, "extra_flags": "--mlock",
+    "host": "0.0.0.0", "port": 9000, "flash_attn": "off", "extra_flags": "--mlock",
 }
 
 # -- config storage -----------------------------------------------------
@@ -37,7 +37,8 @@ check("config: starts empty", cfg.profile_count() == 0)
 cfg.save_profile("fast", "/models/a.gguf", PARAMS)
 check("config: saved count", cfg.profile_count() == 1)
 check("config: get by name", cfg.get_profile("fast")["model"] == "/models/a.gguf")
-check("config: params round-trip", cfg.profile_params(cfg.get_profile("fast")) == PARAMS)
+round = cfg.profile_params(cfg.get_profile("fast"))
+check("config: params round-trip", all(round[k] == v for k, v in PARAMS.items()))
 check("config: persisted to disk", Config(TMP / "config.json").profile_count() == 1)
 
 # Partial params merge over defaults; unknown keys dropped.

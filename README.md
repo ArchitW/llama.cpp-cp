@@ -17,8 +17,15 @@ the talking to the server's own web UI.
 - Recursively scans a models directory for `.gguf` files and shows filename, size (GB),
   and a quantization parsed from the filename (`Q4_K_M`, `Q5_K_S`, `Q8_0`, `IQ4_XS`,
   `BF16`, …).
-- Full launch-parameter panel: GPU layers (`-ngl`), context size (`-c`), batch (`-b`),
-  threads (`-t`), host, port, flash attention (`-fa`), and free-form extra flags.
+- Model source: a local `.gguf` file, or a Hugging Face repo (`-hf user/model:quant`,
+  downloaded on demand, with an optional exact file).
+- Full launch-parameter panel, grouped and scrollable, each control with a plain-English
+  tooltip: context & batching (`-ngl`, `-c`, `-b`, `-ub`, `-t`, `-tb`, `-np`, `-fa`,
+  KV offload, context shift), KV cache (`-ctk`, `-ctv`, `-lm`), sampling (`--temp`,
+  `--top-k`, `--top-p`, `--min-p`, repeat/presence/frequency penalties, seed, `-n`),
+  thinking/reasoning (`--jinja`, `--reasoning`, `--reasoning-effort`,
+  `--reasoning-budget`), and server (`--host`, `--port`, `--api-key`, `-to`, `--ui`,
+  `--props`, `-cb`, `--warmup`), plus free-form extra flags.
 - Per-model presets are saved automatically as you change a value, and restored when you
   reselect the model.
 - **Command preview** shows the exact argv that will run.

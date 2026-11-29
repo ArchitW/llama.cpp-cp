@@ -21,15 +21,61 @@ CONFIG_DIR = Path.home() / ".config" / "llama-control-panel"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 
 DEFAULT_PRESET: dict[str, Any] = {
+    # model source
+    "model_source": "local",
+    "hf_repo": "",
+    "hf_file": "",
+    # context / batching
     "ngl": 99,
     "ctx": 4096,
     "batch": 512,
+    "ubatch": 512,
     "threads": max(1, (os.cpu_count() or 2) // 2),
+    "threads_batch": 0,
+    "parallel": 1,
+    "flash_attn": "on",
+    "kv_offload": True,
+    "context_shift": False,
+    # cache
+    "cache_k": "f16",
+    "cache_v": "f16",
+    "load_mode": "auto",
+    # sampling
+    "temp": 0.80,
+    "top_k": 40,
+    "top_p": 0.95,
+    "min_p": 0.05,
+    "repeat_penalty": 1.00,
+    "repeat_last_n": 64,
+    "presence_penalty": 0.00,
+    "frequency_penalty": 0.00,
+    "seed": -1,
+    "n_predict": -1,
+    # reasoning / thinking
+    "jinja": True,
+    "reasoning": "auto",
+    "reasoning_effort": "default",
+    "reasoning_budget": -1,
+    # server
     "host": "127.0.0.1",
     "port": 8080,
-    "flash_attn": True,
+    "api_key": "",
+    "timeout": 3600,
+    "webui": True,
+    "props": False,
+    "cont_batching": True,
+    "warmup": True,
+    # extra
     "extra_flags": "",
 }
+
+
+def _normalize_preset(preset: dict[str, Any]) -> dict[str, Any]:
+    """Coerce legacy values (e.g. boolean flash_attn) to the current types."""
+    flash = preset.get("flash_attn")
+    if isinstance(flash, bool):
+        preset["flash_attn"] = "on" if flash else "off"
+    return preset
 
 DEFAULT_RUNTIME_ROOT = Path.home() / ".local" / "share" / "llama-control-panel"
 
@@ -145,7 +191,7 @@ class Config:
         preset = dict(DEFAULT_PRESET)
         if isinstance(stored, dict):
             preset.update({k: v for k, v in stored.items() if k in DEFAULT_PRESET})
-        return preset
+        return _normalize_preset(preset)
 
     def set_preset(self, model_path: str, preset: dict[str, Any]) -> None:
         presets = self._data.setdefault("model_presets", {})
@@ -181,7 +227,7 @@ class Config:
         params = dict(DEFAULT_PRESET)
         if isinstance(stored, dict):
             params.update({k: v for k, v in stored.items() if k in DEFAULT_PRESET})
-        return params
+        return _normalize_preset(params)
 
     def save_profile(self, name: str, model: str, params: dict[str, Any]) -> None:
         """Create or replace a profile. Replacing keeps its position in the list."""
