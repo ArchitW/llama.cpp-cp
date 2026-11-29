@@ -4,3 +4,4 @@ session-*.md
 base.md
 AGENTS.md
 __pycache__/
+*.bak
