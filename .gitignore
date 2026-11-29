@@ -2,5 +2,4 @@
 SESSION.md
 base.md
 AGENTS.md
-/__pycache__
-/ui/__pycache__
+__pycache__/

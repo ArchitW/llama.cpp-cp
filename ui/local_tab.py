@@ -30,7 +30,10 @@ from PySide6.QtWidgets import (
 )
 
 from config import Config
+from gguf_meta import GgufError, GgufInfo, read_gguf_info
+from memory_estimator import classify, estimate_memory
 from server_manager import RUNNING, STARTING, STOPPED, ServerManager
+from ui.memory_panel import MemoryPanel
 
 QUANT_RE = re.compile(
     r"(IQ\d+_[A-Z0-9]+|Q\d+_K_[A-Z0-9]+|Q\d+_K|Q\d+_\d+|Q\d+|BF16|F16|F32)",
@@ -58,6 +61,9 @@ class LocalTab(QWidget):
         self._loading = False
         self._active_model: str | None = None
         self._active_url: str | None = None
+        self._info_cache: dict[str, tuple[int, int, GgufInfo | None, str]] = {}
+        self._vram_gib = 0.0
+        self._ram_available_gib = 0.0
 
         self._build_ui()
         self._restore_paths()
@@ -179,12 +185,16 @@ class LocalTab(QWidget):
         buttons.addWidget(self.web_button)
         buttons.addStretch(1)
 
+        self.memory_panel = MemoryPanel()
+        self.memory_panel.kv_combo.currentIndexChanged.connect(self._update_estimate)
+
         container = QWidget()
         box = QVBoxLayout(container)
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(group)
         box.addWidget(QLabel("Command preview"))
         box.addWidget(self.preview_edit)
+        box.addWidget(self.memory_panel)
         box.addLayout(buttons)
         box.addStretch(1)
 
@@ -428,6 +438,8 @@ class LocalTab(QWidget):
         else:
             self.preview_edit.setText("")
 
+        self._update_estimate()
+
         running = self.server.state in (STARTING, RUNNING)
         if running:
             self.start_button.setText("Stop Server")
@@ -437,6 +449,61 @@ class LocalTab(QWidget):
             self.start_button.setEnabled(path is not None and args is not None and binary_ok)
 
         self.web_button.setEnabled(self.server.state == RUNNING)
+
+    # -- memory estimate -------------------------------------------------
+
+    def set_budget(self, vram_gib: float, ram_available_gib: float) -> None:
+        """Called by the main window with live GPU/RAM figures."""
+        if (vram_gib, ram_available_gib) == (self._vram_gib, self._ram_available_gib):
+            return
+        self._vram_gib = vram_gib
+        self._ram_available_gib = ram_available_gib
+        self._update_estimate()
+
+    def _gguf_info(self, path: Path) -> tuple[GgufInfo | None, str]:
+        try:
+            stat = path.stat()
+        except OSError as exc:
+            return None, f"Cannot read {path.name}: {exc}"
+        cached = self._info_cache.get(str(path))
+        if cached and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2], cached[3]
+        try:
+            info = read_gguf_info(path)
+        except GgufError as exc:
+            self._info_cache[str(path)] = (stat.st_mtime_ns, stat.st_size, None, str(exc))
+            return None, str(exc)
+        self._info_cache[str(path)] = (stat.st_mtime_ns, stat.st_size, info, "")
+        return info, ""
+
+    def _update_estimate(self) -> None:
+        path = self._selected_path()
+        if path is None:
+            self.memory_panel.clear()
+            return
+
+        info, error = self._gguf_info(path)
+        if info is None:
+            self.memory_panel.show_error(error)
+            return
+
+        try:
+            context = int(self.ctx_combo.currentText())
+        except ValueError:
+            self.memory_panel.show_error("Context size must be a whole number.")
+            return
+        if context <= 0:
+            self.memory_panel.show_error("Context size must be greater than zero.")
+            return
+
+        try:
+            estimate = estimate_memory(info, context, self.memory_panel.kv_type, self.ngl_spin.value())
+        except (ValueError, GgufError) as exc:
+            self.memory_panel.show_error(str(exc))
+            return
+
+        verdict = classify(estimate, self._vram_gib, self._ram_available_gib)
+        self.memory_panel.update_estimate(estimate, verdict, self._vram_gib, self._ram_available_gib)
 
     # -- server control --------------------------------------------------
 

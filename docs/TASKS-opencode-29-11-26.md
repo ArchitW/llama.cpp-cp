@@ -108,3 +108,17 @@ Context-size default is `4096`; the spec lists combo presets but no default.
 ## Not in scope
 
 - Packaging (AppImage/`.desktop`), i18n, auto-update, multi-server instances, model metadata inspection, benchmark harness.
+
+## Feature added after the initial build: memory estimate (29-11-26)
+
+Not in `base.md`. Requested as a follow-up. Decisions: panel in the Local Models right
+pane (no 4th tab), `-ngl` scales the estimate, KV type has its own combo.
+
+| Task | Files | State |
+| --- | --- | --- |
+| M01 — GGUF metadata reader, stdlib only, typed errors | `gguf_meta.py` | done |
+| M02 — weights + KV + overhead estimate, verdict classifier | `memory_estimator.py` | done |
+| M03 — live panel wired to model, context, `-ngl`, budget | `ui/memory_panel.py`, `ui/local_tab.py`, `ui/main_window.py` | done |
+| M04 — committed tests | `tests/` | done |
+
+`WARNING: DEVIATION: adds modules and a tests/ directory not named in base.md.`
