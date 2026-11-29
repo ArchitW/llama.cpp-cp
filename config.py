@@ -39,6 +39,7 @@ DEFAULTS: dict[str, Any] = {
     "hf_token": "",
     "runtime_root": "",
     "model_presets": {},
+    "profiles": [],
 }
 
 
@@ -155,3 +156,66 @@ class Config:
         presets = self._data.setdefault("model_presets", {})
         if presets.pop(model_path, None) is not None:
             self.save()
+
+    # -- named profiles --------------------------------------------------
+
+    def list_profiles(self) -> list[dict[str, Any]]:
+        """Stored profiles, oldest first, skipping malformed entries."""
+        profiles = self._data.setdefault("profiles", [])
+        if not isinstance(profiles, list):
+            return []
+        return [p for p in profiles if isinstance(p, dict) and p.get("name")]
+
+    def profile_count(self) -> int:
+        return len(self.list_profiles())
+
+    def get_profile(self, name: str) -> dict[str, Any] | None:
+        for profile in self.list_profiles():
+            if profile.get("name") == name:
+                return profile
+        return None
+
+    def profile_params(self, profile: dict[str, Any]) -> dict[str, Any]:
+        """Profile params merged over the defaults, unknown keys dropped."""
+        stored = profile.get("params")
+        params = dict(DEFAULT_PRESET)
+        if isinstance(stored, dict):
+            params.update({k: v for k, v in stored.items() if k in DEFAULT_PRESET})
+        return params
+
+    def save_profile(self, name: str, model: str, params: dict[str, Any]) -> None:
+        """Create or replace a profile. Replacing keeps its position in the list."""
+        name = name.strip()
+        if not name:
+            raise ValueError("profile name must not be empty")
+        profiles = self._data.setdefault("profiles", [])
+        if not isinstance(profiles, list):
+            profiles = []
+            self._data["profiles"] = profiles
+        entry = {
+            "name": name,
+            "model": model,
+            "params": {k: params[k] for k in DEFAULT_PRESET if k in params},
+        }
+        for index, existing in enumerate(profiles):
+            if isinstance(existing, dict) and existing.get("name") == name:
+                profiles[index] = entry
+                break
+        else:
+            profiles.append(entry)
+        self.save()
+
+    def delete_profile(self, name: str) -> bool:
+        """Remove a profile by name. True when something was removed."""
+        profiles = self._data.setdefault("profiles", [])
+        if not isinstance(profiles, list):
+            return False
+        kept = [
+            p for p in profiles
+            if not (isinstance(p, dict) and p.get("name") == name)
+        ]
+        if len(kept) == len(profiles):
+            return False
+        self._data["profiles"] = kept
+        self.save()
+        return True
