@@ -6,6 +6,7 @@ Pure functions only — no Qt, no network (file:// URLs and local tarballs).
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -167,12 +168,58 @@ check("plan: vulkan flag", "-DGGML_VULKAN=ON" in build_plan(TMP / "src", "vulkan
 check("plan: rocm flag", "-DGGML_HIP=ON" in build_plan(TMP / "src", "rocm")[0].argv)
 check("plan: unknown raises", _raises(lambda: build_plan(TMP / "src", "bogus"), ValueError))
 
-clone = clone_step(TMP / "root" / "source" / "llama.cpp")
+clone = clone_step(TMP / "root" / "llama.cpp")
 check("clone: shallow", "--depth" in clone.argv and "1" in clone.argv)
-check("clone: cwd is parent", clone.cwd == TMP / "root" / "source")
+check("clone: cwd is parent", clone.cwd == TMP / "root")
 updates = update_steps(TMP / "src")
 check("update: fetch then reset", len(updates) == 2 and "reset" in updates[1].argv)
 
+# -- commits_behind (real git) -----------------------------------------
+
+from runtime_manager import commits_behind  # noqa: E402
+
+
+def git(*args, cwd):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+def has_git() -> bool:
+    return subprocess.run(["git", "--version"], capture_output=True).returncode == 0
+
+
+if has_git():
+    remote = TMP / "remote.git"
+    subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+    seed = TMP / "seed"
+    seed.mkdir()
+    git("init", "-b", "master", cwd=seed)
+    git("config", "user.email", "t@t", cwd=seed)
+    git("config", "user.name", "t", cwd=seed)
+    (seed / "f.txt").write_text("one")
+    git("add", "f.txt", cwd=seed)
+    git("commit", "-m", "one", cwd=seed)
+    git("remote", "add", "origin", str(remote), cwd=seed)
+    git("push", "origin", "master", cwd=seed)
+
+    local = TMP / "local"
+    git("clone", str(remote), str(local), cwd=TMP)
+    git("config", "user.email", "t@t", cwd=local)
+    git("config", "user.name", "t", cwd=local)
+    check("behind: fresh clone is level", commits_behind(local) == 0)
+
+    (seed / "f.txt").write_text("two")
+    git("commit", "-am", "two", cwd=seed)
+    git("push", "origin", "master", cwd=seed)
+    check("behind: stale clone still level", commits_behind(local) == 0)
+    git("fetch", "origin", "master", cwd=local)
+    check("behind: one new commit after fetch", commits_behind(local) == 1)
+else:
+    check("behind: git unavailable (skipped)", True)
+
+check(
+    "behind: non-repo raises",
+    _raises(lambda: commits_behind(TMP / "not-a-repo"), RuntimeError),
+)
 
 # -- detection helpers --------------------------------------------------
 
@@ -195,7 +242,7 @@ check("tools: vulkan adds glslc", "glslc" in {t.name for t in check_tools("vulka
 
 root = TMP / "root"
 check("paths: install dir", release_install_dir(root, Asset("b1", "n", "u", 0, "cpu"), "x64").parts[-1] == "b1-cpu-x64")
-check("paths: source dir", source_dir(root) == root / "source" / "llama.cpp")
+check("paths: source dir", source_dir(root) == root / "llama.cpp")
 check("space: free > 0", free_space_gib(TMP) > 0)
 
 # -- probe_version ------------------------------------------------------
