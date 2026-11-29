@@ -148,6 +148,64 @@ class CommandSequenceWorker(QThread):
         return process.wait()
 
 
+class UpdateWorker(QThread):
+    """Fetch origin/master and reset only when the checkout is behind.
+
+    Emits `updated(count)` when new commits were pulled, `up_to_date` when there
+    was nothing to pull, and `failed(message)` on a git error.
+    """
+
+    log_line = Signal(str)
+    updated = Signal(int)
+    up_to_date = Signal()
+    failed = Signal(str)
+
+    def __init__(self, source_dir, parent=None) -> None:
+        super().__init__(parent)
+        self._source = Path(source_dir)
+
+    def run(self) -> None:
+        from runtime_manager import commits_behind
+
+        src = str(self._source)
+        code = self._stream(["git", "-C", src, "fetch", "origin", "master"])
+        if code != 0:
+            self.failed.emit(f"git fetch failed with exit code {code}.")
+            return
+        try:
+            behind = commits_behind(self._source)
+        except Exception as exc:  # noqa: BLE001 - surfaced to the user
+            self.failed.emit(str(exc))
+            return
+        if behind <= 0:
+            self.up_to_date.emit()
+            return
+        self.log_line.emit(f"{behind} new commit(s) on origin/master; updating…")
+        code = self._stream(["git", "-C", src, "reset", "--hard", "origin/master"])
+        if code != 0:
+            self.failed.emit(f"git reset failed with exit code {code}.")
+            return
+        self.updated.emit(behind)
+
+    def _stream(self, argv: list[str]) -> int:
+        self.log_line.emit(f"$ {' '.join(argv)}")
+        try:
+            process = subprocess.Popen(
+                argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as exc:
+            self.log_line.emit(f"cannot start {argv[0]}: {exc}")
+            return 127
+        if process.stdout is not None:
+            for line in process.stdout:
+                self.log_line.emit(line.rstrip())
+        return process.wait()
+
+
 class VersionWorker(QThread):
     """Run `<binary> --version` without blocking the GUI thread."""
 
