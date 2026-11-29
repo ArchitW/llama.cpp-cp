@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -70,6 +71,7 @@ class LocalTab(QWidget):
         self._restore_paths()
         self.refresh_models()
         self._update_controls()
+        self._refresh_profiles()
 
     # -- construction ----------------------------------------------------
 
@@ -196,6 +198,8 @@ class LocalTab(QWidget):
         self.memory_panel = MemoryPanel()
         self.memory_panel.kv_combo.currentIndexChanged.connect(self._update_estimate)
 
+        profiles_group = self._build_profiles_group()
+
         container = QWidget()
         box = QVBoxLayout(container)
         box.setContentsMargins(0, 0, 0, 0)
@@ -203,6 +207,7 @@ class LocalTab(QWidget):
         box.addWidget(QLabel("Command preview"))
         box.addWidget(self.preview_edit)
         box.addWidget(self.memory_panel)
+        box.addWidget(profiles_group)
         box.addLayout(buttons)
         box.addStretch(1)
 
@@ -216,6 +221,157 @@ class LocalTab(QWidget):
         self.host_edit.editingFinished.connect(self._on_param_committed)
         self.extra_edit.editingFinished.connect(self._on_param_committed)
         return container
+
+    def _build_profiles_group(self) -> QGroupBox:
+        self.profiles_count_label = QLabel("0 profiles")
+
+        self.profiles_table = QTableWidget(0, 3)
+        self.profiles_table.setHorizontalHeaderLabels(["Profile", "Model", "Parameters"])
+        self.profiles_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.profiles_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.profiles_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.profiles_table.verticalHeader().setVisible(False)
+        profile_header = self.profiles_table.horizontalHeader()
+        profile_header.setSectionResizeMode(0, QHeaderView.Stretch)
+        profile_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        profile_header.setSectionResizeMode(2, QHeaderView.Stretch)
+        self.profiles_table.itemSelectionChanged.connect(self._on_profile_selection_changed)
+
+        save_button = QPushButton("Save…")
+        save_button.clicked.connect(self._save_profile)
+        self.apply_profile_button = QPushButton("Apply")
+        self.apply_profile_button.clicked.connect(self._apply_profile)
+        self.apply_profile_button.setEnabled(False)
+        self.delete_profile_button = QPushButton("Delete")
+        self.delete_profile_button.clicked.connect(self._delete_profile)
+        self.delete_profile_button.setEnabled(False)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(save_button)
+        buttons.addWidget(self.apply_profile_button)
+        buttons.addWidget(self.delete_profile_button)
+        buttons.addStretch(1)
+
+        header = QHBoxLayout()
+        header.addWidget(QLabel("Profiles"))
+        header.addStretch(1)
+        header.addWidget(self.profiles_count_label)
+
+        box = QGroupBox()
+        layout = QVBoxLayout(box)
+        layout.addLayout(header)
+        layout.addWidget(self.profiles_table)
+        layout.addLayout(buttons)
+        return box
+
+    # -- profiles --------------------------------------------------------
+
+    def _refresh_profiles(self) -> None:
+        selected = self._selected_profile_name()
+        self.profiles_table.setRowCount(0)
+        profiles = self.config.list_profiles()
+        for row, profile in enumerate(profiles):
+            self.profiles_table.insertRow(row)
+            name_item = QTableWidgetItem(str(profile.get("name", "")))
+            name_item.setData(Qt.UserRole, profile.get("name"))
+            self.profiles_table.setItem(row, 0, name_item)
+            model = profile.get("model") or ""
+            self.profiles_table.setItem(row, 1, QTableWidgetItem(Path(model).name if model else "—"))
+            params = self.config.profile_params(profile)
+            summary = (
+                f"ngl {params['ngl']} · ctx {params['ctx']} · "
+                f"{params['host']}:{params['port']}"
+            )
+            self.profiles_table.setItem(row, 2, QTableWidgetItem(summary))
+        self.profiles_count_label.setText(
+            f"{len(profiles)} profile{'s' if len(profiles) != 1 else ''}"
+        )
+        if selected:
+            self._select_profile(selected)
+        self._on_profile_selection_changed()
+
+    def _selected_profile_name(self) -> str | None:
+        items = self.profiles_table.selectedItems()
+        if not items:
+            return None
+        data = self.profiles_table.item(items[0].row(), 0).data(Qt.UserRole)
+        return str(data) if data else None
+
+    def _select_profile(self, name: str) -> None:
+        for row in range(self.profiles_table.rowCount()):
+            item = self.profiles_table.item(row, 0)
+            if item and item.data(Qt.UserRole) == name:
+                self.profiles_table.selectRow(row)
+                return
+
+    def _on_profile_selection_changed(self) -> None:
+        has = self._selected_profile_name() is not None
+        self.apply_profile_button.setEnabled(has)
+        self.delete_profile_button.setEnabled(has)
+
+    def _save_profile(self) -> None:
+        model = self._selected_path()
+        params = self._current_preset()
+        default_name = Path(model).stem if model else "profile"
+        name, ok = QInputDialog.getText(
+            self, "Save profile", "Profile name:", text=default_name
+        )
+        name = name.strip()
+        if not ok or not name:
+            return
+        if self.config.get_profile(name) is not None:
+            answer = QMessageBox.question(
+                self, "Replace profile?",
+                f"A profile named '{name}' already exists. Replace it?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
+        self.config.save_profile(name, str(model) if model else "", params)
+        self._refresh_profiles()
+        self._select_profile(name)
+
+    def _apply_profile(self) -> None:
+        name = self._selected_profile_name()
+        if name is None:
+            return
+        profile = self.config.get_profile(name)
+        if profile is None:
+            self._refresh_profiles()
+            return
+
+        model = profile.get("model") or ""
+        if model and Path(model).is_file():
+            self._select_path(Path(model))
+
+        params = self.config.profile_params(profile)
+        self._loading = True
+        try:
+            self.ngl_spin.setValue(int(params["ngl"]))
+            self.ctx_combo.setCurrentText(str(params["ctx"]))
+            self.batch_spin.setValue(int(params["batch"]))
+            self.threads_spin.setValue(int(params["threads"]))
+            self.host_edit.setText(str(params["host"]))
+            self.port_spin.setValue(int(params["port"]))
+            self.flash_attn_check.setChecked(bool(params["flash_attn"]))
+            self.extra_edit.setText(str(params["extra_flags"]))
+        finally:
+            self._loading = False
+        self._update_controls()
+
+    def _delete_profile(self) -> None:
+        name = self._selected_profile_name()
+        if name is None:
+            return
+        answer = QMessageBox.question(
+            self, "Delete profile",
+            f"Delete the profile '{name}'? This cannot be undone.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.config.delete_profile(name)
+        self._refresh_profiles()
 
     # -- paths -----------------------------------------------------------
 
