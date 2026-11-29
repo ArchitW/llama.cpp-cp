@@ -55,6 +55,7 @@ binary.
   offers to adopt the binary.
 - **Build from source** — clones `ggml-org/llama.cpp` into `<install folder>/llama.cpp`
   and runs the CMake configure/build steps, streaming output to the console.
+  If the install folder is **already a llama.cpp git checkout**, it is used directly.
   **Update** pulls `origin/master` and rebuilds **only when there are new commits**;
   **Rebuild** forces a build. Missing tools are listed with install hints; the app never
   runs `sudo`.

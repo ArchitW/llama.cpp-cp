@@ -78,9 +78,20 @@ check("tab: progress hidden", not tab.progress_bar.isVisible())
 source = root / "llama.cpp"
 source.mkdir(parents=True)
 (source / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\n")
+(source / ".git").mkdir()
 tab._update_build_hint()
 check("tab: hint shows rebuild", tab.build_button.text() == "Rebuild")
 check("tab: update enabled with checkout", tab.update_button.isEnabled())
+
+# A folder that is itself a llama.cpp git repo is detected and updatable.
+repo_root = TMP / "existing-repo"
+(repo_root / ".git").mkdir(parents=True)
+(repo_root / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\n")
+tab.root_edit.setText(str(repo_root))
+tab._on_root_changed()
+check("tab: existing repo used directly", tab.build_button.text() == "Rebuild")
+check("tab: existing repo updatable", tab.update_button.isEnabled())
+check("tab: hint names the repo", str(repo_root) in tab.build_hint.text())
 
 # Update with nothing new leaves the tab idle and does not build.
 tab._on_up_to_date()

@@ -405,4 +405,12 @@ def release_install_dir(root: Path, asset: Asset, arch: str | None = None) -> Pa
 
 
 def source_dir(root: Path) -> Path:
-    return Path(root) / "llama.cpp"
+    """The llama.cpp checkout for an install folder.
+
+    If the folder itself is already a llama.cpp checkout (a git repo or a
+    CMakeLists.txt), use it directly; otherwise use `<root>/llama.cpp`.
+    """
+    root = Path(root)
+    if (root / ".git").exists() or (root / "CMakeLists.txt").is_file():
+        return root
+    return root / "llama.cpp"

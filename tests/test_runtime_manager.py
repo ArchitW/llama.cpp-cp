@@ -243,6 +243,17 @@ check("tools: vulkan adds glslc", "glslc" in {t.name for t in check_tools("vulka
 root = TMP / "root"
 check("paths: install dir", release_install_dir(root, Asset("b1", "n", "u", 0, "cpu"), "x64").parts[-1] == "b1-cpu-x64")
 check("paths: source dir", source_dir(root) == root / "llama.cpp")
+
+# A folder that is already a llama.cpp checkout is used directly.
+repo = TMP / "repo"
+(repo / ".git").mkdir(parents=True)
+(repo / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\n")
+check("paths: git checkout used directly", source_dir(repo) == repo)
+plain = TMP / "plain"
+plain.mkdir()
+(plain / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.20)\n")
+check("paths: cmake-only used directly", source_dir(plain) == plain)
+check("paths: plain folder nests", source_dir(TMP / "emptyroot") == TMP / "emptyroot" / "llama.cpp")
 check("space: free > 0", free_space_gib(TMP) > 0)
 
 # -- probe_version ------------------------------------------------------

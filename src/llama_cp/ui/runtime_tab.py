@@ -76,6 +76,7 @@ class RuntimeTab(QWidget):
         self._asset: Asset | None = None
         self._busy = False
         self._has_checkout = False
+        self._has_git = False
 
         self._build_ui()
         self._autodetect()
@@ -242,26 +243,32 @@ class RuntimeTab(QWidget):
             self.build_hint.setText("Choose an install folder to see the source location.")
             self.build_button.setText("Clone & build")
             self._has_checkout = False
+            self._has_git = False
             self.update_button.setEnabled(False)
             return
         source = source_dir(Path(root).expanduser())
-        if (source / "CMakeLists.txt").is_file():
-            self.build_hint.setText(
-                f"Checkout: {source}\n"
-                "Already cloned — Update pulls origin/master and rebuilds only "
-                "when there are new commits."
-            )
+        self._has_checkout = (source / "CMakeLists.txt").is_file()
+        self._has_git = (source / ".git").exists()
+        if self._has_checkout:
             self.build_button.setText("Rebuild")
-            self._has_checkout = True
-            self.update_button.setEnabled(True)
+            if self._has_git:
+                self.build_hint.setText(
+                    f"Checkout: {source}\n"
+                    "Git repo detected — Update pulls origin/master and rebuilds "
+                    "only when there are new commits."
+                )
+            else:
+                self.build_hint.setText(
+                    f"Checkout: {source}\n"
+                    "Already built here, but not a git repo — Rebuild only."
+                )
         else:
+            self.build_button.setText("Clone & build")
             self.build_hint.setText(
                 f"Checkout: {source}\n"
                 "Cloned from ggml-org/llama.cpp (master), then built with CMake."
             )
-            self.build_button.setText("Clone & build")
-            self._has_checkout = False
-            self.update_button.setEnabled(False)
+        self.update_button.setEnabled(self._has_checkout and self._has_git)
 
     # -- installed binary ------------------------------------------------
 
@@ -532,11 +539,18 @@ class RuntimeTab(QWidget):
         if not (source / "CMakeLists.txt").is_file():
             QMessageBox.warning(self, "Nothing to update", "Clone llama.cpp first.")
             return
+        if not (source / ".git").is_dir():
+            QMessageBox.warning(
+                self, "Not a git checkout",
+                f"{source} is not a git repository, so there is nothing to pull.",
+            )
+            return
 
         answer = QMessageBox.question(
             self, "Update llama.cpp",
             f"Pull origin/master into:\n{source}\n\n"
-            "Rebuild only if there are new commits.",
+            "Rebuild only if there are new commits.\n"
+            "Any local changes in this checkout will be discarded.",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
         )
         if answer != QMessageBox.Yes:
@@ -635,7 +649,7 @@ class RuntimeTab(QWidget):
         self.check_button.setEnabled(not busy)
         self.download_button.setEnabled(not busy and self._asset is not None)
         self.build_button.setEnabled(not busy)
-        self.update_button.setEnabled(not busy and self._has_checkout)
+        self.update_button.setEnabled(not busy and self._has_checkout and self._has_git)
         self.cancel_button.setEnabled(busy)
 
     # -- shared ----------------------------------------------------------
