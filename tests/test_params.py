@@ -31,6 +31,7 @@ model_file.write_bytes(b"GGUF\x00")
 cfg = Config(TMP / "config.json")
 cfg.models_dir = str(models)
 tab = LocalTab(cfg, ServerManager())
+adv = tab.advanced_tab
 tab.table.selectRow(0)
 
 # -- defaults present --------------------------------------------------
@@ -46,19 +47,19 @@ check("default reasoning auto", preset["reasoning"] == "auto")
 # -- every control has a tooltip --------------------------------------
 controls = [
     tab.source_combo, tab.hf_repo_edit, tab.hf_file_edit,
-    tab.ngl_spin, tab.ctx_combo, tab.batch_spin, tab.ubatch_spin,
-    tab.threads_spin, tab.threads_batch_spin, tab.parallel_spin,
-    tab.flash_attn_combo, tab.kv_offload_check, tab.context_shift_check,
-    tab.cache_k_combo, tab.cache_v_combo, tab.load_mode_combo,
-    tab.temp_spin, tab.top_k_spin, tab.top_p_spin, tab.min_p_spin,
-    tab.repeat_penalty_spin, tab.repeat_last_n_spin,
-    tab.presence_penalty_spin, tab.frequency_penalty_spin,
-    tab.seed_spin, tab.n_predict_spin,
-    tab.jinja_check, tab.reasoning_combo, tab.reasoning_effort_combo,
-    tab.reasoning_budget_spin,
-    tab.host_edit, tab.port_spin, tab.api_key_edit, tab.timeout_spin,
-    tab.webui_check, tab.props_check, tab.cont_batching_check, tab.warmup_check,
-    tab.extra_edit,
+    tab.ngl_spin, tab.ctx_combo, tab.batch_spin, adv.ubatch_spin,
+    tab.threads_spin, adv.threads_batch_spin, adv.parallel_spin,
+    tab.flash_attn_combo, adv.kv_offload_check, adv.context_shift_check,
+    adv.cache_k_combo, adv.cache_v_combo, adv.load_mode_combo,
+    adv.temp_spin, adv.top_k_spin, adv.top_p_spin, adv.min_p_spin,
+    adv.repeat_penalty_spin, adv.repeat_last_n_spin,
+    adv.presence_penalty_spin, adv.frequency_penalty_spin,
+    adv.seed_spin, adv.n_predict_spin,
+    adv.jinja_check, adv.reasoning_combo, adv.reasoning_effort_combo,
+    adv.reasoning_budget_spin,
+    tab.host_edit, tab.port_spin, adv.api_key_edit, adv.timeout_spin,
+    adv.webui_check, adv.props_check, adv.cont_batching_check, adv.warmup_check,
+    adv.extra_edit,
 ]
 missing = [c for c in controls if not c.toolTip().strip()]
 check("all controls have tooltips", not missing, [type(c).__name__ for c in missing])
@@ -81,20 +82,20 @@ check("local: --reasoning auto", args[args.index("--reasoning") + 1] == "auto")
 check("local: -to present", "-to" in args)
 
 # -- toggles map to the right flags -----------------------------------
-tab.kv_offload_check.setChecked(False)
-tab.context_shift_check.setChecked(True)
-tab.webui_check.setChecked(False)
-tab.jinja_check.setChecked(False)
-tab.props_check.setChecked(True)
-tab.cont_batching_check.setChecked(False)
-tab.warmup_check.setChecked(False)
-tab.load_mode_combo.setCurrentText("mlock")
-tab.parallel_spin.setValue(4)
-tab.threads_batch_spin.setValue(3)
-tab.reasoning_effort_combo.setCurrentText("high")
-tab.reasoning_budget_spin.setValue(100)
-tab.api_key_edit.setText("secret")
-tab.timeout_spin.setValue(60)
+adv.kv_offload_check.setChecked(False)
+adv.context_shift_check.setChecked(True)
+adv.webui_check.setChecked(False)
+adv.jinja_check.setChecked(False)
+adv.props_check.setChecked(True)
+adv.cont_batching_check.setChecked(False)
+adv.warmup_check.setChecked(False)
+adv.load_mode_combo.setCurrentText("mlock")
+adv.parallel_spin.setValue(4)
+adv.threads_batch_spin.setValue(3)
+adv.reasoning_effort_combo.setCurrentText("high")
+adv.reasoning_budget_spin.setValue(100)
+adv.api_key_edit.setText("secret")
+adv.timeout_spin.setValue(60)
 args = tab._build_args(tab._selected_path()) or []
 check("toggle: -nkvo", "-nkvo" in args)
 check("toggle: --context-shift", "--context-shift" in args)

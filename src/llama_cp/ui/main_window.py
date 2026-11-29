@@ -49,6 +49,7 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         tabs.addTab(self.local_tab, "Local Models")
+        tabs.addTab(self.local_tab.advanced_tab, "Advanced Options")
         tabs.addTab(self.hf_tab, "Hugging Face")
         tabs.addTab(self.runtime_tab, "llama.cpp")
         tabs.addTab(self.logs_tab, "Logs")

@@ -37,6 +37,7 @@ from llama_cp.gguf_meta import GgufError, GgufInfo, read_gguf_info
 from llama_cp.memory_estimator import classify, estimate_memory
 from llama_cp.runtime_manager import find_server_binary
 from llama_cp.server_manager import RUNNING, STARTING, STOPPED, ServerManager
+from llama_cp.ui.advanced_tab import AdvancedTab
 from llama_cp.ui.memory_panel import MemoryPanel
 
 QUANT_RE = re.compile(
@@ -70,6 +71,10 @@ class LocalTab(QWidget):
         self._ram_available_gib = 0.0
 
         self._build_ui()
+        self.advanced_tab = AdvancedTab(
+            on_change=self._on_param_committed,
+            on_text_change=self._update_controls,
+        )
         self._load_preset(dict(DEFAULT_PRESET))
         self._restore_paths()
         self.refresh_models()
@@ -111,8 +116,14 @@ class LocalTab(QWidget):
         top_bar.addWidget(models_button)
         top_bar.addWidget(refresh_button)
 
+        left = QWidget()
+        left_box = QVBoxLayout(left)
+        left_box.setContentsMargins(0, 0, 0, 0)
+        left_box.addWidget(self._build_model_table(), 1)
+        left_box.addWidget(self._build_profiles_group())
+
         splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(self._build_model_table())
+        splitter.addWidget(left)
         splitter.addWidget(self._build_param_panel())
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
@@ -150,14 +161,6 @@ class LocalTab(QWidget):
             w.setSingleStep(step)
             return w
 
-        def dspin(decimals, minimum, maximum, value, step):
-            w = QDoubleSpinBox()
-            w.setDecimals(decimals)
-            w.setRange(minimum, maximum)
-            w.setSingleStep(step)
-            w.setValue(value)
-            return w
-
         def combo(items, data=None):
             w = QComboBox()
             for item in items:
@@ -172,7 +175,10 @@ class LocalTab(QWidget):
             return box
 
         # -- model source --
-        self.source_combo = combo(["Local file", "Hugging Face repo"], {"Local file": "local", "Hugging Face repo": "hf"})
+        self.source_combo = combo(
+            ["Local file", "Hugging Face repo"],
+            {"Local file": "local", "Hugging Face repo": "hf"},
+        )
         self.source_combo.setToolTip(
             "Use a local .gguf file already on disk, or a Hugging Face repo that "
             "llama-server downloads on demand."
@@ -187,7 +193,7 @@ class LocalTab(QWidget):
         self.hf_file_edit.setPlaceholderText("optional exact file")
         self.hf_file_edit.setToolTip("Exact file inside the repo; overrides the quant shorthand when set.")
 
-        # -- context / batching --
+        # -- core context / server --
         self.ngl_spin = spin(0, 999, 99)
         self.ngl_spin.setToolTip("Model layers to offload to the GPU (VRAM). 0 = CPU only, 99 = all layers.")
         self.ctx_combo = QComboBox()
@@ -195,85 +201,16 @@ class LocalTab(QWidget):
         self.ctx_combo.addItems(CTX_PRESETS)
         self.ctx_combo.setToolTip("Maximum tokens the model can see (prompt + generated). Larger needs more VRAM.")
         self.batch_spin = spin(1, 8192, 512)
-        self.batch_spin.setToolTip("Logical batch size: prompt tokens processed together per batch.")
-        self.ubatch_spin = spin(1, 8192, 512)
-        self.ubatch_spin.setToolTip("Physical micro-batch size (must be <= batch). Lower saves VRAM.")
+        self.batch_spin.setToolTip("Logical batch size: prompt tokens processed together per batch. More in Advanced Options.")
         self.threads_spin = spin(1, max(2, (os.cpu_count() or 2) * 2), max(1, (os.cpu_count() or 2) // 2))
         self.threads_spin.setToolTip("CPU threads used for token generation.")
-        self.threads_batch_spin = spin(0, max(2, (os.cpu_count() or 2) * 2), 0)
-        self.threads_batch_spin.setToolTip("CPU threads for prompt processing; 0 = same as generation threads.")
-        self.parallel_spin = spin(1, 64, 1)
-        self.parallel_spin.setToolTip("Number of parallel request slots; each slot gets its own context.")
         self.flash_attn_combo = combo(["on", "off", "auto"])
         self.flash_attn_combo.setToolTip("Flash Attention: on = faster and lower VRAM, off = disabled, auto = let llama.cpp decide.")
-        self.kv_offload_check = QCheckBox("Offload KV cache to GPU (-kvo)")
-        self.kv_offload_check.setToolTip("Keep the KV cache on the GPU. Uncheck to save VRAM (slower).")
-        self.context_shift_check = QCheckBox("Context shift (--context-shift)")
-        self.context_shift_check.setToolTip("When the context fills, drop older tokens instead of stopping (infinite text).")
 
-        # -- cache --
-        cache_types = ["f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"]
-        self.cache_k_combo = combo(cache_types)
-        self.cache_k_combo.setToolTip("Data type for the K half of the KV cache. Lower precision (q4_0/q8_0) saves VRAM with slight quality loss.")
-        self.cache_v_combo = combo(cache_types)
-        self.cache_v_combo.setToolTip("Data type for the V half of the KV cache.")
-        self.load_mode_combo = combo(["auto", "mmap", "mlock", "mmap+mlock", "dio", "none"])
-        self.load_mode_combo.setToolTip("How the model is loaded: auto, mmap (memory-map), mlock (pin in RAM), mmap+mlock, dio, none.")
-
-        # -- sampling --
-        self.temp_spin = dspin(2, 0.0, 2.0, 0.80, 0.05)
-        self.temp_spin.setToolTip("Randomness of generation. 0 = deterministic, higher = more creative.")
-        self.top_k_spin = spin(0, 1000, 40)
-        self.top_k_spin.setToolTip("Consider only the K most likely tokens each step. 0 = disabled.")
-        self.top_p_spin = dspin(2, 0.0, 1.0, 0.95, 0.01)
-        self.top_p_spin.setToolTip("Nucleus sampling: smallest token set whose probability sums to this. 1.0 = disabled.")
-        self.min_p_spin = dspin(2, 0.0, 1.0, 0.05, 0.01)
-        self.min_p_spin.setToolTip("Drop tokens below this fraction of the top token's probability. 0 = disabled.")
-        self.repeat_penalty_spin = dspin(2, 0.0, 4.0, 1.00, 0.05)
-        self.repeat_penalty_spin.setToolTip("Penalize repeated tokens. >1 discourages repetition; 1.0 = disabled.")
-        self.repeat_last_n_spin = spin(0, 100000, 64)
-        self.repeat_last_n_spin.setToolTip("How many recent tokens the repeat penalty considers. 0 = disabled.")
-        self.presence_penalty_spin = dspin(2, -2.0, 2.0, 0.00, 0.05)
-        self.presence_penalty_spin.setToolTip("Penalize tokens that have already appeared at least once.")
-        self.frequency_penalty_spin = dspin(2, -2.0, 2.0, 0.00, 0.05)
-        self.frequency_penalty_spin.setToolTip("Penalize tokens in proportion to how often they have appeared.")
-        self.seed_spin = spin(-1, 2147483647, -1)
-        self.seed_spin.setToolTip("Random seed. -1 = random each run.")
-        self.n_predict_spin = spin(-1, 1000000000, -1)
-        self.n_predict_spin.setToolTip("Maximum tokens to generate per request. -1 = unlimited.")
-
-        # -- reasoning / thinking --
-        self.jinja_check = QCheckBox("Use Jinja chat template (--jinja)")
-        self.jinja_check.setToolTip("Use the model's Jinja chat template. Required for chat formatting and reasoning/thinking.")
-        self.reasoning_combo = combo(["on", "off", "auto"])
-        self.reasoning_combo.setToolTip("Enable model thinking/reasoning. auto detects from the chat template.")
-        self.reasoning_effort_combo = combo(["default", "minimal", "low", "medium", "high", "xhigh", "max"])
-        self.reasoning_effort_combo.setToolTip("How much the model should think (minimal to max). Template-dependent.")
-        self.reasoning_budget_spin = spin(-1, 1000000000, -1)
-        self.reasoning_budget_spin.setToolTip("Maximum thinking tokens. -1 = unlimited, 0 = no thinking, N = token budget.")
-
-        # -- server --
         self.host_edit = QLineEdit("127.0.0.1")
         self.host_edit.setToolTip("IP address to listen on. 127.0.0.1 = local only.")
         self.port_spin = spin(1, 65535, 8080)
         self.port_spin.setToolTip("TCP port the server listens on.")
-        self.api_key_edit = QLineEdit()
-        self.api_key_edit.setPlaceholderText("optional")
-        self.api_key_edit.setToolTip("Require this API key for requests. Blank = no authentication.")
-        self.timeout_spin = spin(1, 1000000, 3600)
-        self.timeout_spin.setToolTip("HTTP read/write timeout in seconds.")
-        self.webui_check = QCheckBox("Serve web UI (--ui)")
-        self.webui_check.setToolTip("Serve the built-in Llama Chat web UI at http://host:port/.")
-        self.props_check = QCheckBox("Allow changing properties (--props)")
-        self.props_check.setToolTip("Allow changing global server properties via the API.")
-        self.cont_batching_check = QCheckBox("Continuous batching (-cb)")
-        self.cont_batching_check.setToolTip("Serve multiple requests at the same time (dynamic batching).")
-        self.warmup_check = QCheckBox("Warm up at startup (--warmup)")
-        self.warmup_check.setToolTip("Run a dummy request at startup to load the model.")
-
-        self.extra_edit = QLineEdit()
-        self.extra_edit.setPlaceholderText("--mlock --no-op-offload")
-        self.extra_edit.setToolTip("Any extra raw llama-server flags, space separated.")
 
         self.preview_edit = QLineEdit()
         self.preview_edit.setReadOnly(True)
@@ -291,53 +228,16 @@ class LocalTab(QWidget):
                 ("HF repo", self.hf_repo_edit),
                 ("HF file", self.hf_file_edit),
             ]),
-            group("Context & batching", [
+            group("Launch", [
                 ("GPU layers (-ngl)", self.ngl_spin),
                 ("Context size (-c)", self.ctx_combo),
                 ("Batch size (-b)", self.batch_spin),
-                ("Micro-batch (-ub)", self.ubatch_spin),
                 ("CPU threads (-t)", self.threads_spin),
-                ("Threads batch (-tb)", self.threads_batch_spin),
-                ("Parallel slots (-np)", self.parallel_spin),
                 ("Flash attention (-fa)", self.flash_attn_combo),
-                ("", self.kv_offload_check),
-                ("", self.context_shift_check),
-            ]),
-            group("KV cache", [
-                ("Cache type K (-ctk)", self.cache_k_combo),
-                ("Cache type V (-ctv)", self.cache_v_combo),
-                ("Load mode (-lm)", self.load_mode_combo),
-            ]),
-            group("Sampling", [
-                ("Temperature (--temp)", self.temp_spin),
-                ("Top-K (--top-k)", self.top_k_spin),
-                ("Top-P (--top-p)", self.top_p_spin),
-                ("Min-P (--min-p)", self.min_p_spin),
-                ("Repeat penalty", self.repeat_penalty_spin),
-                ("Repeat last N", self.repeat_last_n_spin),
-                ("Presence penalty", self.presence_penalty_spin),
-                ("Frequency penalty", self.frequency_penalty_spin),
-                ("Seed (-s)", self.seed_spin),
-                ("Predict tokens (-n)", self.n_predict_spin),
-            ]),
-            group("Thinking / reasoning", [
-                ("", self.jinja_check),
-                ("Reasoning", self.reasoning_combo),
-                ("Reasoning effort", self.reasoning_effort_combo),
-                ("Reasoning budget", self.reasoning_budget_spin),
             ]),
             group("Server", [
                 ("Host (--host)", self.host_edit),
                 ("Port (--port)", self.port_spin),
-                ("API key", self.api_key_edit),
-                ("Timeout (-to)", self.timeout_spin),
-                ("", self.webui_check),
-                ("", self.props_check),
-                ("", self.cont_batching_check),
-                ("", self.warmup_check),
-            ]),
-            group("Advanced", [
-                ("Extra flags", self.extra_edit),
             ]),
         ]
 
@@ -356,8 +256,6 @@ class LocalTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setWidget(inner)
 
-        profiles_group = self._build_profiles_group()
-
         buttons = QHBoxLayout()
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.web_button)
@@ -369,34 +267,13 @@ class LocalTab(QWidget):
         box.addWidget(scroll, 1)
         box.addWidget(QLabel("Command preview"))
         box.addWidget(self.preview_edit)
-        box.addWidget(profiles_group)
         box.addLayout(buttons)
 
-        # Persist on change; text fields also update the preview live.
-        for widget in (
-            self.ngl_spin, self.batch_spin, self.ubatch_spin, self.threads_spin,
-            self.threads_batch_spin, self.parallel_spin, self.port_spin,
-            self.temp_spin, self.top_k_spin, self.top_p_spin, self.min_p_spin,
-            self.repeat_penalty_spin, self.repeat_last_n_spin,
-            self.presence_penalty_spin, self.frequency_penalty_spin,
-            self.seed_spin, self.n_predict_spin, self.reasoning_budget_spin,
-            self.timeout_spin,
-        ):
+        for widget in (self.ngl_spin, self.batch_spin, self.threads_spin, self.port_spin):
             widget.valueChanged.connect(self._on_param_committed)
-        for widget in (
-            self.ctx_combo, self.flash_attn_combo, self.cache_k_combo,
-            self.cache_v_combo, self.load_mode_combo, self.reasoning_combo,
-            self.reasoning_effort_combo,
-        ):
+        for widget in (self.ctx_combo, self.flash_attn_combo):
             widget.currentTextChanged.connect(self._on_param_committed)
-        for widget in (
-            self.kv_offload_check, self.context_shift_check, self.jinja_check,
-            self.webui_check, self.props_check, self.cont_batching_check,
-            self.warmup_check,
-        ):
-            widget.toggled.connect(self._on_param_committed)
-        for widget in (self.host_edit, self.api_key_edit, self.extra_edit,
-                       self.hf_repo_edit, self.hf_file_edit):
+        for widget in (self.host_edit, self.hf_repo_edit, self.hf_file_edit):
             widget.textChanged.connect(self._update_controls)
             widget.editingFinished.connect(self._on_param_committed)
         self.source_combo.currentIndexChanged.connect(self._on_source_changed)
@@ -760,39 +637,11 @@ class LocalTab(QWidget):
             self.ngl_spin.setValue(int(preset["ngl"]))
             self.ctx_combo.setCurrentText(str(preset["ctx"]))
             self.batch_spin.setValue(int(preset["batch"]))
-            self.ubatch_spin.setValue(int(preset["ubatch"]))
             self.threads_spin.setValue(int(preset["threads"]))
-            self.threads_batch_spin.setValue(int(preset["threads_batch"]))
-            self.parallel_spin.setValue(int(preset["parallel"]))
             self.flash_attn_combo.setCurrentText(str(preset["flash_attn"]))
-            self.kv_offload_check.setChecked(bool(preset["kv_offload"]))
-            self.context_shift_check.setChecked(bool(preset["context_shift"]))
-            self.cache_k_combo.setCurrentText(str(preset["cache_k"]))
-            self.cache_v_combo.setCurrentText(str(preset["cache_v"]))
-            self.load_mode_combo.setCurrentText(str(preset["load_mode"]))
-            self.temp_spin.setValue(float(preset["temp"]))
-            self.top_k_spin.setValue(int(preset["top_k"]))
-            self.top_p_spin.setValue(float(preset["top_p"]))
-            self.min_p_spin.setValue(float(preset["min_p"]))
-            self.repeat_penalty_spin.setValue(float(preset["repeat_penalty"]))
-            self.repeat_last_n_spin.setValue(int(preset["repeat_last_n"]))
-            self.presence_penalty_spin.setValue(float(preset["presence_penalty"]))
-            self.frequency_penalty_spin.setValue(float(preset["frequency_penalty"]))
-            self.seed_spin.setValue(int(preset["seed"]))
-            self.n_predict_spin.setValue(int(preset["n_predict"]))
-            self.jinja_check.setChecked(bool(preset["jinja"]))
-            self.reasoning_combo.setCurrentText(str(preset["reasoning"]))
-            self.reasoning_effort_combo.setCurrentText(str(preset["reasoning_effort"]))
-            self.reasoning_budget_spin.setValue(int(preset["reasoning_budget"]))
             self.host_edit.setText(str(preset["host"]))
             self.port_spin.setValue(int(preset["port"]))
-            self.api_key_edit.setText(str(preset["api_key"]))
-            self.timeout_spin.setValue(int(preset["timeout"]))
-            self.webui_check.setChecked(bool(preset["webui"]))
-            self.props_check.setChecked(bool(preset["props"]))
-            self.cont_batching_check.setChecked(bool(preset["cont_batching"]))
-            self.warmup_check.setChecked(bool(preset["warmup"]))
-            self.extra_edit.setText(str(preset["extra_flags"]))
+            self.advanced_tab.from_dict(preset)
         finally:
             self._loading = False
         self._on_source_changed()
@@ -809,47 +658,20 @@ class LocalTab(QWidget):
             ctx = int(self.ctx_combo.currentText())
         except ValueError:
             ctx = 4096
-        return {
+        preset = {
             "model_source": self.source_combo.currentData() or "local",
             "hf_repo": self.hf_repo_edit.text().strip(),
             "hf_file": self.hf_file_edit.text().strip(),
             "ngl": self.ngl_spin.value(),
             "ctx": ctx,
             "batch": self.batch_spin.value(),
-            "ubatch": self.ubatch_spin.value(),
             "threads": self.threads_spin.value(),
-            "threads_batch": self.threads_batch_spin.value(),
-            "parallel": self.parallel_spin.value(),
             "flash_attn": self.flash_attn_combo.currentText(),
-            "kv_offload": self.kv_offload_check.isChecked(),
-            "context_shift": self.context_shift_check.isChecked(),
-            "cache_k": self.cache_k_combo.currentText(),
-            "cache_v": self.cache_v_combo.currentText(),
-            "load_mode": self.load_mode_combo.currentText(),
-            "temp": self.temp_spin.value(),
-            "top_k": self.top_k_spin.value(),
-            "top_p": self.top_p_spin.value(),
-            "min_p": self.min_p_spin.value(),
-            "repeat_penalty": self.repeat_penalty_spin.value(),
-            "repeat_last_n": self.repeat_last_n_spin.value(),
-            "presence_penalty": self.presence_penalty_spin.value(),
-            "frequency_penalty": self.frequency_penalty_spin.value(),
-            "seed": self.seed_spin.value(),
-            "n_predict": self.n_predict_spin.value(),
-            "jinja": self.jinja_check.isChecked(),
-            "reasoning": self.reasoning_combo.currentText(),
-            "reasoning_effort": self.reasoning_effort_combo.currentText(),
-            "reasoning_budget": self.reasoning_budget_spin.value(),
             "host": self.host_edit.text().strip(),
             "port": self.port_spin.value(),
-            "api_key": self.api_key_edit.text().strip(),
-            "timeout": self.timeout_spin.value(),
-            "webui": self.webui_check.isChecked(),
-            "props": self.props_check.isChecked(),
-            "cont_batching": self.cont_batching_check.isChecked(),
-            "warmup": self.warmup_check.isChecked(),
-            "extra_flags": self.extra_edit.text().strip(),
         }
+        preset.update(self.advanced_tab.to_dict())
+        return preset
 
     # -- command building ------------------------------------------------
 

@@ -40,6 +40,13 @@ the talking to the server's own web UI.
   `.model`, `.vocab`) after listing every path; other `.gguf` models in the folder are
   kept. Deleting a running model is refused.
 
+### Advanced Options
+The core launch controls (model source, GPU layers, context, batch, threads, flash
+attention, host/port) stay on **Local Models**, with **Profiles** moved to the left pane
+under the model list. Everything else — micro-batch, parallel slots, KV cache types,
+load mode, full sampling, reasoning/thinking, and server tuning — lives in the
+**Advanced Options** tab, each with a tooltip.
+
 ### llama-server path
 Point the **llama-server** field at the binary itself **or a parent folder** — use the
 **Folder…** button (or type a path) and the app searches recursively and fills in the
@@ -152,7 +159,8 @@ src/llama_cp/
   memory_estimator.py      weights + KV cache + overhead, fits/tight/partial/oom
   ui/
     main_window.py         tab host, status bar, GPU telemetry, closeEvent
-    local_tab.py           model scan, parameter panel, presets, profiles, launch controls
+    local_tab.py           model scan, core launch controls, presets, profiles (left pane)
+    advanced_tab.py        advanced options tab (sampling, cache, reasoning, server tuning)
     hf_tab.py              Hugging Face search, file list, VRAM fit column, download bar
     runtime_tab.py         install/build/update llama.cpp, adopt binary
     logs_tab.py            log console
