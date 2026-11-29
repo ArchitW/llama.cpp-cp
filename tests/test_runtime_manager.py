@@ -12,11 +12,11 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness import check, finish  # noqa: E402
-from runtime_manager import (  # noqa: E402
+from llama_cp.runtime_manager import (  # noqa: E402
     Asset,
     DownloadCancelled,
     ExtractionError,
@@ -176,7 +176,7 @@ check("update: fetch then reset", len(updates) == 2 and "reset" in updates[1].ar
 
 # -- commits_behind (real git) -----------------------------------------
 
-from runtime_manager import commits_behind  # noqa: E402
+from llama_cp.runtime_manager import commits_behind  # noqa: E402
 
 
 def git(*args, cwd):

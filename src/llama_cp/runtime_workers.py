@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
 
-from runtime_manager import (
+from llama_cp.runtime_manager import (
     Asset,
     DownloadCancelled,
     Step,
@@ -165,7 +165,7 @@ class UpdateWorker(QThread):
         self._source = Path(source_dir)
 
     def run(self) -> None:
-        from runtime_manager import commits_behind
+        from llama_cp.runtime_manager import commits_behind
 
         src = str(self._source)
         code = self._stream(["git", "-C", src, "fetch", "origin", "master"])
@@ -216,7 +216,7 @@ class VersionWorker(QThread):
         self._binary = binary
 
     def run(self) -> None:
-        from runtime_manager import probe_version
+        from llama_cp.runtime_manager import probe_version
 
         self.probed.emit(self._binary, probe_version(self._binary))
 
@@ -233,7 +233,7 @@ class InstallWorker(QThread):
         self._destination = Path(destination)
 
     def run(self) -> None:
-        from runtime_manager import ExtractionError, find_server_binary, safe_extract
+        from llama_cp.runtime_manager import ExtractionError, find_server_binary, safe_extract
 
         try:
             extracted = safe_extract(self._archive, self._destination)

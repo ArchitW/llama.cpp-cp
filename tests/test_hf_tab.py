@@ -10,14 +10,14 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from config import Config  # noqa: E402
+from llama_cp.config import Config  # noqa: E402
 from harness import check, finish  # noqa: E402
-from ui.hf_tab import HfTab, fits_in_vram  # noqa: E402
+from llama_cp.ui.hf_tab import HfTab, fits_in_vram  # noqa: E402
 
 GIB = 1024 ** 3
 app = QApplication.instance() or QApplication([])

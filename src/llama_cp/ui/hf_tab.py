@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import Config
-from hf_worker import DownloadWorker, FilesWorker, SearchWorker
+from llama_cp.config import Config
+from llama_cp.hf_worker import DownloadWorker, FilesWorker, SearchWorker
 
 log = logging.getLogger(__name__)
 

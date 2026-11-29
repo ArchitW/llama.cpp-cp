@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from gguf_meta import GgufInfo
+from llama_cp.gguf_meta import GgufInfo
 
 GIB = 1024 ** 3
 

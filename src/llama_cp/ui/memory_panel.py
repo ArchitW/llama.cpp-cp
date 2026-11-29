@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QComboBox, QGridLayout, QGroupBox, QLabel, QWidget
 
-from memory_estimator import MemoryEstimate
+from llama_cp.memory_estimator import MemoryEstimate
 
 KV_CHOICES = (
     ("f16 (default)", "f16"),

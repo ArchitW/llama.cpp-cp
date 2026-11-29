@@ -7,10 +7,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gguf_meta import GgufError, read_gguf_info  # noqa: E402
+from llama_cp.gguf_meta import GgufError, read_gguf_info  # noqa: E402
 from gguf_fixture import TYPE_ARRAY, _entry, gguf_bytes, write_gguf  # noqa: E402
 from harness import check, finish  # noqa: E402
 

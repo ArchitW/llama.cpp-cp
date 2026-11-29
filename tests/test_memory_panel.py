@@ -10,15 +10,15 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from config import Config  # noqa: E402
+from llama_cp.config import Config  # noqa: E402
 from gguf_fixture import write_gguf  # noqa: E402
 from harness import check, finish  # noqa: E402
-from ui.main_window import MainWindow  # noqa: E402
+from llama_cp.ui.main_window import MainWindow  # noqa: E402
 
 app = QApplication([])
 

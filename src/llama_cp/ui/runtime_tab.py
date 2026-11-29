@@ -27,8 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import Config
-from runtime_manager import (
+from llama_cp.config import Config
+from llama_cp.runtime_manager import (
     BACKEND_LABELS,
     BUILD_DISK_GIB,
     Asset,
@@ -41,7 +41,7 @@ from runtime_manager import (
     release_install_dir,
     source_dir,
 )
-from runtime_workers import (
+from llama_cp.runtime_workers import (
     CommandSequenceWorker,
     DownloadWorker,
     InstallWorker,

@@ -6,12 +6,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gguf_meta import GgufInfo  # noqa: E402
+from llama_cp.gguf_meta import GgufInfo  # noqa: E402
 from harness import check, finish  # noqa: E402
-from memory_estimator import (  # noqa: E402
+from llama_cp.memory_estimator import (  # noqa: E402
     COMPUTE_BUFFERS_GIB,
     CUDA_CONTEXT_GIB,
     FITS_FRACTION,

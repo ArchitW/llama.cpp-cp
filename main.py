@@ -5,13 +5,16 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
-from config import Config
-from ui.main_window import MainWindow
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from llama_cp.config import Config
+from llama_cp.ui.main_window import MainWindow
 
 STYLESHEET = """
 QWidget { font-size: 13px; }

@@ -13,12 +13,12 @@ from PySide6.QtWidgets import (
     QTabWidget,
 )
 
-from config import Config
-from server_manager import ERROR, RUNNING, STARTING, STOPPED, ServerManager
-from ui.hf_tab import HfTab
-from ui.local_tab import LocalTab
-from ui.logs_tab import LogsTab
-from ui.runtime_tab import RuntimeTab
+from llama_cp.config import Config
+from llama_cp.server_manager import ERROR, RUNNING, STARTING, STOPPED, ServerManager
+from llama_cp.ui.hf_tab import HfTab
+from llama_cp.ui.local_tab import LocalTab
+from llama_cp.ui.logs_tab import LogsTab
+from llama_cp.ui.runtime_tab import RuntimeTab
 
 log = logging.getLogger(__name__)
 

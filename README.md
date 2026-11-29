@@ -132,22 +132,24 @@ silently.
 ## Project layout
 
 ```
-main.py              entry point, dark palette and stylesheet, signal-safe exit
-config.py            JSON config, atomic writes, per-model presets, profiles
-server_manager.py    QProcess wrapper, state machine, readiness detection, shutdown
-hf_worker.py         QThread workers: search, file listing, cancellable download
-runtime_manager.py   release asset selection, safe extraction, build plans, update check
-runtime_workers.py   install/build/download/update QThread workers
-gguf_meta.py         GGUF metadata header reader (no tensor access)
-memory_estimator.py  weights + KV cache + overhead, fits/tight/partial/oom
-ui/main_window.py    tab host, status bar, GPU telemetry, closeEvent
-ui/local_tab.py      model scan, parameter panel, presets, profiles, launch controls
-ui/hf_tab.py         Hugging Face search, file list, VRAM fit column, download bar
-ui/runtime_tab.py    install/build/update llama.cpp, adopt binary
-ui/logs_tab.py       log console
-ui/memory_panel.py   memory estimate panel
-tests/               GGUF reader, estimator, panel, hf, profiles, runtime tests + run_all.sh
-docs/                task breakdown and verification notes
+main.py                    entry point (adds src/ to the path)
+pyproject.toml             packaging metadata (src layout)
+src/llama_cp/
+  config.py                JSON config, atomic writes, per-model presets, profiles
+  server_manager.py        QProcess wrapper, state machine, readiness detection, shutdown
+  hf_worker.py             QThread workers: search, file listing, cancellable download
+  runtime_manager.py       release asset selection, safe extraction, build plans, update check
+  runtime_workers.py       install/build/download/update QThread workers
+  gguf_meta.py             GGUF metadata header reader (no tensor access)
+  memory_estimator.py      weights + KV cache + overhead, fits/tight/partial/oom
+  ui/
+    main_window.py         tab host, status bar, GPU telemetry, closeEvent
+    local_tab.py           model scan, parameter panel, presets, profiles, launch controls
+    hf_tab.py              Hugging Face search, file list, VRAM fit column, download bar
+    runtime_tab.py         install/build/update llama.cpp, adopt binary
+    logs_tab.py            log console
+    memory_panel.py        memory estimate panel
+tests/                     GGUF reader, estimator, panel, hf, profiles, runtime tests + run_all.sh
 ```
 
 ## Tests

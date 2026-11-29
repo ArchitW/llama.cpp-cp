@@ -30,12 +30,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import Config
-from gguf_meta import GgufError, GgufInfo, read_gguf_info
-from memory_estimator import classify, estimate_memory
-from runtime_manager import find_server_binary
-from server_manager import RUNNING, STARTING, STOPPED, ServerManager
-from ui.memory_panel import MemoryPanel
+from llama_cp.config import Config
+from llama_cp.gguf_meta import GgufError, GgufInfo, read_gguf_info
+from llama_cp.memory_estimator import classify, estimate_memory
+from llama_cp.runtime_manager import find_server_binary
+from llama_cp.server_manager import RUNNING, STARTING, STOPPED, ServerManager
+from llama_cp.ui.memory_panel import MemoryPanel
 
 QUANT_RE = re.compile(
     r"(IQ\d+_[A-Z0-9]+|Q\d+_K_[A-Z0-9]+|Q\d+_K|Q\d+_\d+|Q\d+|BF16|F16|F32)",
