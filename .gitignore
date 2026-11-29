@@ -1,6 +1,7 @@
 /venv
 SESSION.md
 session-*.md
+docs/
 base.md
 AGENTS.md
 __pycache__/
