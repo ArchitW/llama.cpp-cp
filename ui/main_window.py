@@ -18,6 +18,7 @@ from server_manager import ERROR, RUNNING, STARTING, STOPPED, ServerManager
 from ui.hf_tab import HfTab
 from ui.local_tab import LocalTab
 from ui.logs_tab import LogsTab
+from ui.runtime_tab import RuntimeTab
 
 log = logging.getLogger(__name__)
 
@@ -43,11 +44,13 @@ class MainWindow(QMainWindow):
 
         self.local_tab = LocalTab(config, self.server)
         self.hf_tab = HfTab(config)
+        self.runtime_tab = RuntimeTab(config)
         self.logs_tab = LogsTab()
 
         tabs = QTabWidget()
         tabs.addTab(self.local_tab, "Local Models")
         tabs.addTab(self.hf_tab, "Hugging Face")
+        tabs.addTab(self.runtime_tab, "llama.cpp")
         tabs.addTab(self.logs_tab, "Logs")
         self.setCentralWidget(tabs)
 
@@ -80,6 +83,7 @@ class MainWindow(QMainWindow):
         self.server.status_changed.connect(self._on_status_changed)
         self.server.error.connect(self._on_server_error)
         self.hf_tab.download_completed.connect(self.local_tab.refresh_models)
+        self.runtime_tab.server_path_changed.connect(lambda _path: self.local_tab.refresh_binary())
 
     def _on_status_changed(self, state: str) -> None:
         self.badge_label.setText(state)
@@ -139,6 +143,7 @@ class MainWindow(QMainWindow):
             log.info("Stopping llama-server before exit")
             self.local_tab.shutdown()
         self.hf_tab.cancel_all()
+        self.runtime_tab.cancel_all()
         self._stats_timer.stop()
         if self._nvml is not None:
             try:
