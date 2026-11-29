@@ -1,5 +1,7 @@
 # llama.cpp-cp
 
+![llama.cpp-cp](intro.png)
+
 **A control panel for llama.cpp.** llama.cpp-cp is a native Linux desktop app that
 manages your local GGUF models and acts as a front end for `llama-server` — launch it
 with the right parameters, watch its logs, and keep your model library organised,
