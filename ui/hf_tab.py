@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -39,6 +40,16 @@ def human_speed(bytes_per_second: float) -> str:
     return f"{bytes_per_second / 1024 ** 2:.1f} MB/s"
 
 
+def fits_in_vram(size_bytes: int, vram_total_gib: float) -> bool | None:
+    """True/False when VRAM is known, None when it cannot be determined.
+
+    A model fits when its file size plus ~30% headroom stays under total VRAM.
+    """
+    if vram_total_gib <= 0:
+        return None
+    return size_bytes * 1.3 < vram_total_gib * 1024 ** 3
+
+
 class HfTab(QWidget):
     download_completed = Signal()
 
@@ -53,6 +64,8 @@ class HfTab(QWidget):
         self._last_progress_time = 0.0
         self._last_progress_bytes = 0
         self._speed = 0.0
+        self._vram_total_gib = 0.0
+        self._file_rows: list = []
 
         self._build_ui()
 
@@ -91,14 +104,19 @@ class HfTab(QWidget):
             repo_header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
         self.repo_table.itemSelectionChanged.connect(self._on_repo_selected)
 
-        self.files_table = QTableWidget(0, 3)
-        self.files_table.setHorizontalHeaderLabels(["File", "Size", ""])
+        self.files_table = QTableWidget(0, 4)
+        self.files_table.setHorizontalHeaderLabels(["File", "Size", "Runs here", ""])
+        self.files_table.horizontalHeaderItem(2).setToolTip(
+            "Whether this model fits in GPU VRAM.\n"
+            "Formula: file size × 1.3 < total VRAM\n"
+            "(the 1.3× adds ~30% headroom for KV cache and compute buffers)"
+        )
         self.files_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.files_table.verticalHeader().setVisible(False)
         files_header = self.files_table.horizontalHeader()
         files_header.setSectionResizeMode(0, QHeaderView.Stretch)
-        files_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        files_header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        for column in (1, 2, 3):
+            files_header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
@@ -192,17 +210,48 @@ class HfTab(QWidget):
         self._untrack(worker)
 
     def _on_files_results(self, rows: list) -> None:
+        self._file_rows = rows
+        self._render_files()
+        self.status_label.setText(f"{len(rows)} .gguf files" if rows else "No .gguf files in this repo")
+
+    def _render_files(self) -> None:
         self.files_table.setRowCount(0)
-        for row_index, row in enumerate(rows):
+        for row_index, row in enumerate(self._file_rows):
             self.files_table.insertRow(row_index)
             self.files_table.setItem(row_index, 0, QTableWidgetItem(row["filename"]))
             self.files_table.setItem(row_index, 1, QTableWidgetItem(human_size(row["size"])))
+
+            fit = fits_in_vram(row["size"], self._vram_total_gib)
+            formula = "Formula: file size × 1.3 < total VRAM"
+            if fit is None:
+                text, color, tip = "—", "#9aa0a6", f"Total VRAM unknown (no NVIDIA GPU detected).\n{formula}"
+            else:
+                needed = human_size(int(row["size"] * 1.3))
+                vram = f"{self._vram_total_gib:.1f} GB"
+                if fit:
+                    text, color = "Yes", "#34a853"
+                    tip = f"Fits: needs about {needed} of VRAM.\n{formula}\n({needed} < {vram})"
+                else:
+                    text, color = "No", "#ea4335"
+                    tip = f"Too big: needs about {needed} of VRAM.\n{formula}\n({needed} ≥ {vram})"
+            fit_item = QTableWidgetItem(text)
+            fit_item.setForeground(QColor(color))
+            fit_item.setToolTip(tip)
+            self.files_table.setItem(row_index, 2, fit_item)
+
             download_button = QPushButton("Download")
             download_button.clicked.connect(
                 lambda _=False, name=row["filename"]: self._start_download(name)
             )
-            self.files_table.setCellWidget(row_index, 2, download_button)
-        self.status_label.setText(f"{len(rows)} .gguf files" if rows else "No .gguf files in this repo")
+            self.files_table.setCellWidget(row_index, 3, download_button)
+
+    def set_vram_total_gib(self, total_gib: float) -> None:
+        """Update the fit column when the GPU total becomes known/changes."""
+        if total_gib == self._vram_total_gib:
+            return
+        self._vram_total_gib = total_gib
+        if self._file_rows:
+            self._render_files()
 
     # -- download --------------------------------------------------------
 
