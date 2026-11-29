@@ -1,0 +1,110 @@
+Created: 29-11-26
+agent: opencode/deepseek-v4.1-flash-free
+
+# Tasks — llama-server Controller & GGUF Model Manager
+
+Source spec: `base.md` (Build a native Linux desktop GUI in PySide6 — server controller + GGUF manager, **no chat interface**).
+
+## Environment (verified 29-11-26)
+
+| Item | Value |
+| --- | --- |
+| Project dir | `/home/archit/Code/llama.cpp-cp` (git repo, no commits yet) |
+| Interpreter | `./venv/bin/python` — Python 3.12.3 |
+| PySide6 | 6.12.0 |
+| huggingface_hub | 2.5.0 |
+| psutil | 7.2.2 |
+| nvidia-ml-py | 13.615.71 (present in requirements, unused by spec) |
+| llama-server | `/home/archit/Code/llama.cpp/build/bin/llama-server` |
+| Config path | `~/.config/llama-manager/config.json` (does not exist yet) |
+
+## Constraints
+
+- No chat UI, no model inference proxying, no text generation features.
+- Nothing blocking the Qt main thread: HF calls, downloads, and `llama-server` all run off-thread.
+- Only files inside the approved scope get created/modified.
+
+## Known spec deviation (must be handled, not silently ignored)
+
+`WARNING: DEVIATION: installed huggingface_hub 2.5.0 removed the `direction` kwarg from `HfApi.list_models`.`
+Call becomes `HfApi().list_models(search=q, filter="gguf", sort="downloads", limit=30)`. Sort order is already descending in v2.x.
+
+## Tasks
+
+Ordered by dependency. Each task is independently verifiable.
+
+### T01 — Scaffold + config persistence — ✅ done 29-11-26
+- `config.py`: JSON config at `~/.config/llama-manager/config.json`.
+- Keys: `llama_server_path`, `models_dir`, `hf_token` (optional), `model_presets` (dict keyed by model path).
+- Atomic write (temp file + `os.replace`), missing/corrupt file → defaults, no silent swallow (log + surface).
+- **Done when:** fresh start creates defaults; corrupt JSON does not crash; preset round-trips.
+
+### T02 — Server manager (QProcess wrapper) — ✅ done 29-11-26
+- `server_manager.py`: start/stop `llama-server`, merged stdout/stderr streaming, status enum `Stopped | Starting | Running | Error`.
+- Detect readiness from output lines (`server is listening on` / `HTTP server listening`) → `Running`.
+- Terminate: `terminate()` → 3 s wait → `kill()`.
+- Emit `log_line(str)`, `status_changed(str)`, `error(str)` signals.
+- **Done when:** status transitions correct for good binary, missing binary, non-executable binary, and occupied port.
+
+### T03 — HF workers (QThread) — ✅ done 29-11-26
+- `hf_worker.py`: `SearchWorker` (repo search), `FilesWorker` (`model_info(files_metadata=True)` → `.gguf` only), `DownloadWorker` (`hf_hub_download` with `local_dir=models_dir`, progress + cancel).
+- Progress via `tqdm`-free approach: poll/`dry_run` size or `hf_hub_download` callback if available; report bytes + speed.
+- **Done when:** cancel stops work and leaves no partial UI lockup; failures emit a typed error signal, not a traceback to the GUI thread.
+
+### T04 — Main window shell + status bar — ✅ done 29-11-26
+- `ui/main_window.py`: `QMainWindow`, 3-tab `QTabWidget`, persistent bottom bar with live RAM (psutil) + server status badge.
+- `closeEvent` → stop server, wait ≤3 s.
+- `main.py`: app entry, dark stylesheet, signal wiring, `QApplication` cleanup.
+- **Done when:** app launches with no server/model configured; RAM label ticks; closing with running server leaves no `llama-server` process.
+
+### T05 — Local models tab — ✅ done 29-11-26
+- `ui/local_tab.py`: binary + models-dir pickers, Refresh, recursive `.gguf` scan, `QTableWidget` (filename, size GB 2dp, quant via regex, delete w/ confirm).
+- Right pane: all launch params from spec, per-model preset load/auto-save, live command preview, Start/Stop toggle, Open Web UI (enabled only when `Running`).
+- Guards: Start disabled unless model selected and `os.access(path, os.X_OK)`.
+- **Done when:** parameter edits persist per model; preview string matches actual argv; delete removes file and row.
+
+### T06 — HF browser tab — ✅ done 29-11-26
+- `ui/hf_tab.py`: search bar + repo table (ID, downloads, likes, last modified), repo click → file table (name, size GB, Download button), download bar with progress/speed/status.
+- On completion: refresh local tab.
+- **Done when:** search is non-blocking; download lands in `models_dir` and appears in local table after refresh.
+
+### T07 — Logs tab — ✅ done 29-11-26
+- `ui/logs_tab.py`: read-only dark monospace `QPlainTextEdit`, auto-scroll toggle, Clear, Copy.
+- Consumes `ServerManager.log_line`; readiness transitions update badge.
+- **Done when:** output appears live; auto-scroll off does not jump; Copy puts full buffer on clipboard.
+
+### T08 — Edge-case pass + smoke test — ✅ done 29-11-26
+- Error dialogs: non-executable binary, port in use, HF failure/rate limit.
+- `docs/` verification notes: launch, start server against a real local `.gguf`, stop, close, confirm no orphan process.
+- **Done when:** every listed failure path shows a clear message and leaves the app usable.
+
+## Decisions (29-11-26)
+
+1. GPU VRAM shown in status bar — `nvidia-ml-py` stays in use.
+2. Preset key: absolute path (confirmed).
+3. Delete: model file + sidecars in the same folder (`mmproj-*.gguf`, `.json/.txt/.model/.vocab`); the confirmation dialog lists every path. Other `.gguf` models are kept.
+4. `hf_token`: settings field, wired into `HfApi` and `hf_hub_download`.
+
+## Notes / deviations
+
+`WARNING: DEVIATION: source filenames follow base.md exactly (`config.py`, `server_manager.py`, ...) and therefore carry no DD-MM-YY suffix. The date/agent convention is applied to docs and generated notes instead.`
+`llama-server` readiness has no timeout: if it never prints a listener marker, status stays `Starting` while logs keep streaming. Left out deliberately (a slow load on spinning disks is not an error).
+Context-size default is `4096`; the spec lists combo presets but no default.
+
+## Defects found and fixed during T08 (real `llama-server`)
+
+1. **Readiness marker missed on current llama.cpp.** Real output is `srv server_on_li: listening on http://…`, not `server is listening on`. The app sat at `Starting` while the server was serving requests. Markers widened to `listening on` / `http server listening`.
+2. **False "port in use" after a previous run.** `port_is_free()` bound without `SO_REUSEADDR`, so a `TIME_WAIT` socket refused a perfectly usable port. Now sets `SO_REUSEADDR`, matching llama-server; a real listener still reports busy.
+3. **Busy-port detection from output** now also matches llama.cpp's `couldn't bind HTTP server socket`.
+4. **`mmproj-*.gguf` projectors** no longer appear as selectable models, but are still deleted with their model.
+
+## Open questions (all resolved)
+
+1. **VRAM display:** `nvidia-ml-py` is in `requirements.txt` but the spec only asks for system RAM. Show GPU VRAM in the status bar too, or leave it out?
+2. **Preset key:** presets keyed by absolute model path (survives renames poorly) or by filename? Default proposal: absolute path.
+3. **Delete scope:** delete only the `.gguf` file, or also any sibling files (e.g. `mmproj-*.gguf`)? Default proposal: file only.
+4. **`hf_token`:** wire it into `HfApi`/`hf_hub_download` and a settings field, or config-only for now? Default proposal: settings field in Local tab top bar (hidden as a password field).
+
+## Not in scope
+
+- Packaging (AppImage/`.desktop`), i18n, auto-update, multi-server instances, model metadata inspection, benchmark harness.
