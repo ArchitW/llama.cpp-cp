@@ -40,13 +40,13 @@ from runtime_manager import (
     free_space_gib,
     release_install_dir,
     source_dir,
-    update_steps,
 )
 from runtime_workers import (
     CommandSequenceWorker,
     DownloadWorker,
     InstallWorker,
     ReleaseLookupWorker,
+    UpdateWorker,
     VersionWorker,
 )
 
@@ -72,8 +72,10 @@ class RuntimeTab(QWidget):
         self._download_worker: DownloadWorker | None = None
         self._install_worker: InstallWorker | None = None
         self._command_worker: CommandSequenceWorker | None = None
+        self._update_worker: UpdateWorker | None = None
         self._asset: Asset | None = None
         self._busy = False
+        self._has_checkout = False
 
         self._build_ui()
         self._autodetect()
@@ -158,9 +160,13 @@ class RuntimeTab(QWidget):
         self.build_hint.setWordWrap(True)
         self.build_button = QPushButton("Clone & build")
         self.build_button.clicked.connect(self._on_build)
+        self.update_button = QPushButton("Update")
+        self.update_button.setEnabled(False)
+        self.update_button.clicked.connect(self._on_update)
 
         build_row = QHBoxLayout()
         build_row.addWidget(self.build_button)
+        build_row.addWidget(self.update_button)
         build_row.addStretch(1)
 
         source_box = QGroupBox("Build from source")
@@ -234,20 +240,28 @@ class RuntimeTab(QWidget):
         root = self.root_edit.text().strip()
         if not root:
             self.build_hint.setText("Choose an install folder to see the source location.")
+            self.build_button.setText("Clone & build")
+            self._has_checkout = False
+            self.update_button.setEnabled(False)
             return
         source = source_dir(Path(root).expanduser())
         if (source / "CMakeLists.txt").is_file():
             self.build_hint.setText(
-                f"Checkout: {source}\nAlready cloned — the button updates to "
-                "origin/master and rebuilds."
+                f"Checkout: {source}\n"
+                "Already cloned — Update pulls origin/master and rebuilds only "
+                "when there are new commits."
             )
-            self.build_button.setText("Update & rebuild")
+            self.build_button.setText("Rebuild")
+            self._has_checkout = True
+            self.update_button.setEnabled(True)
         else:
             self.build_hint.setText(
-                f"Checkout: {source}\nCloned from ggml-org/llama.cpp (master), "
-                "then built with CMake."
+                f"Checkout: {source}\n"
+                "Cloned from ggml-org/llama.cpp (master), then built with CMake."
             )
             self.build_button.setText("Clone & build")
+            self._has_checkout = False
+            self.update_button.setEnabled(False)
 
     # -- installed binary ------------------------------------------------
 
@@ -482,13 +496,12 @@ class RuntimeTab(QWidget):
                 return
 
         rebuilding = (source / "CMakeLists.txt").is_file()
-        steps = update_steps(source) if rebuilding else [clone_step(source)]
-        steps += build_plan(source, backend)
+        steps = build_plan(source, backend) if rebuilding else [clone_step(source)] + build_plan(source, backend)
 
         answer = QMessageBox.question(
             self,
-            "Update and rebuild" if rebuilding else "Clone and build",
-            f"{'Update' if rebuilding else 'Clone'} llama.cpp into:\n{source}\n\n"
+            "Rebuild" if rebuilding else "Clone and build",
+            f"{'Rebuild' if rebuilding else 'Clone'} llama.cpp into:\n{source}\n\n"
             f"Backend: {BACKEND_LABELS[backend]}\n"
             f"{len(steps)} commands run below. This can take several minutes.",
         )
@@ -510,6 +523,61 @@ class RuntimeTab(QWidget):
         self._command_worker = worker
         self._track(worker)
         worker.start()
+
+    def _on_update(self) -> None:
+        root = self._root()
+        if root is None:
+            return
+        source = source_dir(root)
+        if not (source / "CMakeLists.txt").is_file():
+            QMessageBox.warning(self, "Nothing to update", "Clone llama.cpp first.")
+            return
+
+        answer = QMessageBox.question(
+            self, "Update llama.cpp",
+            f"Pull origin/master into:\n{source}\n\n"
+            "Rebuild only if there are new commits.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        self._set_busy(True)
+        self.console.clear()
+        self._log(f"Checking for updates in {source}")
+
+        worker = UpdateWorker(source, self)
+        worker.log_line.connect(self._log)
+        worker.updated.connect(self._on_update_available)
+        worker.up_to_date.connect(self._on_up_to_date)
+        worker.failed.connect(self._on_update_failed)
+        worker.finished.connect(lambda: self._finish_update(worker))
+        self._update_worker = worker
+        self._track(worker)
+        worker.start()
+
+    def _finish_update(self, worker: UpdateWorker) -> None:
+        if self._update_worker is worker:
+            self._update_worker = None
+        self._finish(worker)
+
+    def _on_up_to_date(self) -> None:
+        self._log("Already up to date — nothing to build.")
+        self._set_busy(False)
+
+    def _on_update_available(self, count: int) -> None:
+        self._log(f"Pulled {count} new commit(s); rebuilding.")
+        root = self._root()
+        if root is None:
+            self._set_busy(False)
+            return
+        backend = self.backend_combo.currentData()
+        self._start_build(build_plan(source_dir(root), backend))
+
+    def _on_update_failed(self, message: str) -> None:
+        self._log(message)
+        self._set_busy(False)
+        QMessageBox.warning(self, "Update failed", message)
 
     def _finish_build(self, worker: CommandSequenceWorker) -> None:
         if self._command_worker is worker:
@@ -567,6 +635,7 @@ class RuntimeTab(QWidget):
         self.check_button.setEnabled(not busy)
         self.download_button.setEnabled(not busy and self._asset is not None)
         self.build_button.setEnabled(not busy)
+        self.update_button.setEnabled(not busy and self._has_checkout)
         self.cancel_button.setEnabled(busy)
 
     # -- shared ----------------------------------------------------------

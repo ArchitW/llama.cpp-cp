@@ -372,6 +372,22 @@ def update_steps(source_dir: Path) -> list[Step]:
     ]
 
 
+def commits_behind(source_dir: Path) -> int:
+    """How many commits origin/master is ahead of the local checkout.
+
+    Assumes `git fetch` has already run. Raises RuntimeError on a git failure.
+    """
+    result = subprocess.run(
+        ["git", "-C", str(source_dir), "rev-list", "--count", "HEAD..origin/master"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(f"git rev-list failed: {message or 'unknown error'}")
+    return int(result.stdout.strip() or 0)
+
+
 def free_space_gib(path: Path) -> float:
     """Free space at the nearest existing parent of `path`, in GiB."""
     path = Path(path)
@@ -389,4 +405,4 @@ def release_install_dir(root: Path, asset: Asset, arch: str | None = None) -> Pa
 
 
 def source_dir(root: Path) -> Path:
-    return Path(root) / "source" / "llama.cpp"
+    return Path(root) / "llama.cpp"
