@@ -116,14 +116,8 @@ class LocalTab(QWidget):
         top_bar.addWidget(models_button)
         top_bar.addWidget(refresh_button)
 
-        left = QWidget()
-        left_box = QVBoxLayout(left)
-        left_box.setContentsMargins(0, 0, 0, 0)
-        left_box.addWidget(self._build_model_table(), 1)
-        left_box.addWidget(self._build_profiles_group())
-
         splitter = QSplitter(Qt.Horizontal)
-        splitter.addWidget(left)
+        splitter.addWidget(self._build_model_table())
         splitter.addWidget(self._build_param_panel())
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
@@ -267,6 +261,7 @@ class LocalTab(QWidget):
         box.addWidget(scroll, 1)
         box.addWidget(QLabel("Command preview"))
         box.addWidget(self.preview_edit)
+        box.addWidget(self._build_profiles_group())
         box.addLayout(buttons)
 
         for widget in (self.ngl_spin, self.batch_spin, self.threads_spin, self.port_spin):

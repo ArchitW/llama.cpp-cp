@@ -42,10 +42,10 @@ the talking to the server's own web UI.
 
 ### Advanced Options
 The core launch controls (model source, GPU layers, context, batch, threads, flash
-attention, host/port) stay on **Local Models**, with **Profiles** moved to the left pane
-under the model list. Everything else — micro-batch, parallel slots, KV cache types,
-load mode, full sampling, reasoning/thinking, and server tuning — lives in the
-**Advanced Options** tab, each with a tooltip.
+attention, host/port) and **Profiles** stay on **Local Models** in the right-hand panel.
+Everything else — micro-batch, parallel slots, KV cache types, load mode, full sampling,
+reasoning/thinking, and server tuning — lives in the **Advanced Options** tab, each with
+a tooltip.
 
 ### llama-server path
 Point the **llama-server** field at the binary itself **or a parent folder** — use the
@@ -159,7 +159,7 @@ src/llama_cp/
   memory_estimator.py      weights + KV cache + overhead, fits/tight/partial/oom
   ui/
     main_window.py         tab host, status bar, GPU telemetry, closeEvent
-    local_tab.py           model scan, core launch controls, presets, profiles (left pane)
+    local_tab.py           model scan, core launch controls, presets, profiles (right pane)
     advanced_tab.py        advanced options tab (sampling, cache, reasoning, server tuning)
     hf_tab.py              Hugging Face search, file list, VRAM fit column, download bar
     runtime_tab.py         install/build/update llama.cpp, adopt binary
