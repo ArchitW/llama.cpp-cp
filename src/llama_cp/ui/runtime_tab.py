@@ -11,9 +11,11 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -91,8 +93,15 @@ class RuntimeTab(QWidget):
         root_button = QPushButton("Browse…")
         root_button.clicked.connect(self._pick_root)
 
-        root_row = QHBoxLayout()
-        root_row.addWidget(QLabel("Install folder"))
+        root_card = QFrame()
+        root_card.setObjectName("card")
+        root_row = QHBoxLayout(root_card)
+        root_row.setContentsMargins(14, 10, 14, 10)
+        root_row.setSpacing(8)
+        root_label = QLabel("Install folder")
+        root_label.setObjectName("fieldLabel")
+        root_button.setObjectName("tableAction")
+        root_row.addWidget(root_label)
         root_row.addWidget(self.root_edit, 1)
         root_row.addWidget(root_button)
 
@@ -103,8 +112,15 @@ class RuntimeTab(QWidget):
         self.detect_label = QLabel("")
         self.detect_label.setWordWrap(True)
 
-        backend_row = QHBoxLayout()
-        backend_row.addWidget(QLabel("Backend"))
+        backend_card = QFrame()
+        backend_card.setObjectName("card")
+        backend_row = QHBoxLayout(backend_card)
+        backend_row.setContentsMargins(14, 10, 14, 10)
+        backend_row.setSpacing(8)
+        backend_label = QLabel("Backend")
+        backend_label.setObjectName("fieldLabel")
+        self.detect_label.setObjectName("mutedLabel")
+        backend_row.addWidget(backend_label)
         backend_row.addWidget(self.backend_combo)
         backend_row.addWidget(self.detect_label, 1)
 
@@ -136,7 +152,8 @@ class RuntimeTab(QWidget):
         self.asset_label.setWordWrap(True)
         self.check_button = QPushButton("Check for builds")
         self.check_button.clicked.connect(self._on_check)
-        self.download_button = QPushButton("Download & install")
+        self.download_button = QPushButton("Download && install")
+        self.download_button.setObjectName("primaryButton")
         self.download_button.setEnabled(False)
         self.download_button.clicked.connect(self._on_download)
 
@@ -177,26 +194,36 @@ class RuntimeTab(QWidget):
 
         # -- console -------------------------------------------------
         self.console = QPlainTextEdit()
+        self.console.setObjectName("console")
         self.console.setReadOnly(True)
         self.console.setMaximumBlockCount(5000)
-        self.console.setPlaceholderText("git and cmake output appears here")
+        self.console.setPlaceholderText("Build and download output appears here")
+        self.console.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
         self.cancel_button = QPushButton("Cancel")
+        self.cancel_button.setObjectName("dangerButton")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self._on_cancel)
 
+        console_title = QLabel("Console")
+        console_title.setObjectName("sectionTitle")
         console_header = QHBoxLayout()
-        console_header.addWidget(QLabel("Console"))
+        console_header.addWidget(console_title)
         console_header.addStretch(1)
         console_header.addWidget(self.cancel_button)
 
-        console_box = QGroupBox()
+        console_box = QFrame()
+        console_box.setObjectName("card")
         console_layout = QVBoxLayout(console_box)
+        console_layout.setContentsMargins(12, 10, 12, 12)
+        console_layout.setSpacing(8)
         console_layout.addLayout(console_header)
         console_layout.addWidget(self.console, 1)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(root_row)
-        layout.addLayout(backend_row)
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(12)
+        layout.addWidget(root_card)
+        layout.addWidget(backend_card)
         layout.addWidget(installed_box)
         layout.addWidget(precompiled_box)
         layout.addWidget(source_box)

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -105,25 +107,41 @@ class LocalTab(QWidget):
         refresh_button = QPushButton("Refresh")
         refresh_button.clicked.connect(self.refresh_models)
 
-        top_bar = QHBoxLayout()
-        top_bar.addWidget(QLabel("llama-server"))
+        top_card = QFrame()
+        top_card.setObjectName("card")
+        top_bar = QHBoxLayout(top_card)
+        top_bar.setContentsMargins(14, 10, 14, 10)
+        top_bar.setSpacing(8)
+
+        binary_label = QLabel("llama-server")
+        binary_label.setObjectName("fieldLabel")
+        models_label = QLabel("Models")
+        models_label.setObjectName("fieldLabel")
+        refresh_button.setObjectName("tableAction")
+        for button in (binary_button, binary_file_button, models_button):
+            button.setObjectName("tableAction")
+
+        top_bar.addWidget(binary_label)
         top_bar.addWidget(self.binary_edit, 2)
         top_bar.addWidget(binary_button)
         top_bar.addWidget(binary_file_button)
-        top_bar.addSpacing(12)
-        top_bar.addWidget(QLabel("Models"))
+        top_bar.addSpacing(10)
+        top_bar.addWidget(models_label)
         top_bar.addWidget(self.models_edit, 2)
         top_bar.addWidget(models_button)
         top_bar.addWidget(refresh_button)
 
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
         splitter.addWidget(self._build_model_table())
         splitter.addWidget(self._build_param_panel())
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(top_bar)
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(12)
+        layout.addWidget(top_card)
         layout.addWidget(splitter, 1)
 
     def _build_model_table(self) -> QWidget:
@@ -133,17 +151,25 @@ class LocalTab(QWidget):
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
         header = self.table.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.table.setColumnWidth(3, 96)
         self.table.itemSelectionChanged.connect(self._on_model_selected)
 
         container = QWidget()
         box = QVBoxLayout(container)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(QLabel("Local .gguf models"))
+        box.setSpacing(8)
+        title = QLabel("Local .gguf models")
+        title.setObjectName("sectionTitle")
+        box.addWidget(title)
         box.addWidget(self.table)
         return container
 
@@ -153,17 +179,24 @@ class LocalTab(QWidget):
             w.setRange(minimum, maximum)
             w.setValue(value)
             w.setSingleStep(step)
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             return w
 
         def combo(items, data=None):
             w = QComboBox()
             for item in items:
                 w.addItem(item, data.get(item) if data else item)
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             return w
 
         def group(title, rows):
             box = QGroupBox(title)
             form = QFormLayout(box)
+            form.setContentsMargins(6, 8, 6, 2)
+            form.setHorizontalSpacing(12)
+            form.setVerticalSpacing(8)
+            form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
             for label, widget in rows:
                 form.addRow(label, widget)
             return box
@@ -192,6 +225,7 @@ class LocalTab(QWidget):
         self.ngl_spin.setToolTip("Model layers to offload to the GPU (VRAM). 0 = CPU only, 99 = all layers.")
         self.ctx_combo = QComboBox()
         self.ctx_combo.setEditable(True)
+        self.ctx_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.ctx_combo.addItems(CTX_PRESETS)
         self.ctx_combo.setToolTip("Maximum tokens the model can see (prompt + generated). Larger needs more VRAM.")
         self.batch_spin = spin(1, 8192, 512)
@@ -211,6 +245,7 @@ class LocalTab(QWidget):
         self.preview_edit.setPlaceholderText("Select a model to preview the command")
 
         self.start_button = QPushButton("Start Server")
+        self.start_button.setObjectName("primaryButton")
         self.start_button.clicked.connect(self._toggle_server)
         self.web_button = QPushButton("Open Web UI")
         self.web_button.clicked.connect(self._open_web_ui)
@@ -241,6 +276,7 @@ class LocalTab(QWidget):
         inner = QWidget()
         inner_box = QVBoxLayout(inner)
         inner_box.setContentsMargins(0, 0, 0, 0)
+        inner_box.setSpacing(10)
         for box in groups:
             inner_box.addWidget(box)
         inner_box.addWidget(self.memory_panel)
@@ -248,19 +284,27 @@ class LocalTab(QWidget):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setWidget(inner)
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.web_button)
         buttons.addStretch(1)
 
-        container = QWidget()
+        preview_label = QLabel("Command preview")
+        preview_label.setObjectName("sectionTitle")
+        self.preview_edit.setObjectName("commandPreview")
+
+        container = QFrame()
+        container.setObjectName("card")
         box = QVBoxLayout(container)
-        box.setContentsMargins(0, 0, 0, 0)
+        box.setContentsMargins(12, 12, 12, 12)
+        box.setSpacing(10)
         box.addWidget(scroll, 1)
-        box.addWidget(QLabel("Command preview"))
+        box.addWidget(preview_label)
         box.addWidget(self.preview_edit)
         box.addWidget(self._build_profiles_group())
         box.addLayout(buttons)
@@ -290,7 +334,13 @@ class LocalTab(QWidget):
         self.profiles_table.setSelectionMode(QTableWidget.SingleSelection)
         self.profiles_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.profiles_table.verticalHeader().setVisible(False)
+        self.profiles_table.verticalHeader().setDefaultSectionSize(34)
+        self.profiles_table.setAlternatingRowColors(True)
+        self.profiles_table.setShowGrid(False)
+        self.profiles_table.setMinimumHeight(88)
+        self.profiles_table.setMaximumHeight(112)
         profile_header = self.profiles_table.horizontalHeader()
+        profile_header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         profile_header.setSectionResizeMode(0, QHeaderView.Stretch)
         profile_header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         profile_header.setSectionResizeMode(2, QHeaderView.Stretch)
@@ -302,22 +352,26 @@ class LocalTab(QWidget):
         self.apply_profile_button.clicked.connect(self._apply_profile)
         self.apply_profile_button.setEnabled(False)
         self.delete_profile_button = QPushButton("Delete")
+        self.delete_profile_button.setObjectName("dangerButton")
         self.delete_profile_button.clicked.connect(self._delete_profile)
         self.delete_profile_button.setEnabled(False)
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         buttons.addWidget(save_button)
         buttons.addWidget(self.apply_profile_button)
         buttons.addWidget(self.delete_profile_button)
         buttons.addStretch(1)
 
+        self.profiles_count_label.setObjectName("mutedLabel")
         header = QHBoxLayout()
-        header.addWidget(QLabel("Profiles"))
         header.addStretch(1)
         header.addWidget(self.profiles_count_label)
 
-        box = QGroupBox()
+        box = QGroupBox("Profiles")
         layout = QVBoxLayout(box)
+        layout.setContentsMargins(8, 8, 8, 4)
+        layout.setSpacing(6)
         layout.addLayout(header)
         layout.addWidget(self.profiles_table)
         layout.addLayout(buttons)
@@ -527,6 +581,7 @@ class LocalTab(QWidget):
             self.table.setItem(row, 1, QTableWidgetItem(human_gb(size)))
             self.table.setItem(row, 2, QTableWidgetItem(detect_quant(path.name)))
             delete_button = QPushButton("Delete")
+            delete_button.setObjectName("tableDanger")
             delete_button.clicked.connect(lambda _=False, p=path: self._delete_model(p))
             self.table.setCellWidget(row, 3, delete_button)
             self._rows.append(path)

@@ -21,11 +21,11 @@ VERDICT_TEXT = {
 }
 
 VERDICT_STYLE = {
-    "fits": "color: #34a853; font-weight: 600;",
-    "tight": "color: #f0b429; font-weight: 600;",
-    "partial": "color: #e8710a; font-weight: 600;",
-    "oom": "color: #ea4335; font-weight: 600;",
-    "cpu": "color: #9aa0a6;",
+    "fits": "color: #56d364; font-weight: 600;",
+    "tight": "color: #e3b341; font-weight: 600;",
+    "partial": "color: #e3a857; font-weight: 600;",
+    "oom": "color: #ff7b72; font-weight: 600;",
+    "cpu": "color: #9aa6b8;",
 }
 
 

@@ -6,6 +6,7 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -22,7 +23,9 @@ class LogsTab(QWidget):
         super().__init__(parent)
 
         self.console = QPlainTextEdit()
+        self.console.setObjectName("console")
         self.console.setReadOnly(True)
+        self.console.setPlaceholderText("llama-server output will appear here")
         self.console.setMaximumBlockCount(MAX_LINES)
         self.console.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.console.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
@@ -35,15 +38,26 @@ class LogsTab(QWidget):
         copy_button = QPushButton("Copy All")
         copy_button.clicked.connect(self.copy_all)
 
-        controls = QHBoxLayout()
-        controls.addWidget(QLabel("llama-server output"))
+        clear_button.setObjectName("tableAction")
+        copy_button.setObjectName("tableAction")
+        title = QLabel("llama-server output")
+        title.setObjectName("sectionTitle")
+
+        toolbar = QFrame()
+        toolbar.setObjectName("card")
+        controls = QHBoxLayout(toolbar)
+        controls.setContentsMargins(14, 8, 14, 8)
+        controls.setSpacing(8)
+        controls.addWidget(title)
         controls.addStretch(1)
         controls.addWidget(self.auto_scroll)
         controls.addWidget(clear_button)
         controls.addWidget(copy_button)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(controls)
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(10)
+        layout.addWidget(toolbar)
         layout.addWidget(self.console, 1)
 
     def append_line(self, text: str) -> None:

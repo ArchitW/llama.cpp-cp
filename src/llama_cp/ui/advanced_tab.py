@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
+    QHBoxLayout,
     QLineEdit,
     QScrollArea,
     QSpinBox,
@@ -52,7 +55,15 @@ class AdvancedTab(QWidget):
         def group(title, rows):
             box = QGroupBox(title)
             form = QFormLayout(box)
+            form.setContentsMargins(6, 10, 6, 2)
+            form.setHorizontalSpacing(14)
+            form.setVerticalSpacing(8)
+            form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            form.setFieldGrowthPolicy(QFormLayout.FieldsStayAtSizeHint)
             for label, widget in rows:
+                if not isinstance(widget, QCheckBox):
+                    widget.setMinimumWidth(220)
+                    widget.setMaximumWidth(320)
                 form.addRow(label, widget)
             return box
 
@@ -128,7 +139,7 @@ class AdvancedTab(QWidget):
         self.extra_edit.setToolTip("Any extra raw llama-server flags, space separated.")
 
         groups = [
-            group("Batching & cache", [
+            group("Batching && cache", [
                 ("Micro-batch (-ub)", self.ubatch_spin),
                 ("Threads batch (-tb)", self.threads_batch_spin),
                 ("Parallel slots (-np)", self.parallel_spin),
@@ -170,18 +181,32 @@ class AdvancedTab(QWidget):
         ]
 
         root = QWidget()
-        box = QVBoxLayout(root)
-        box.setContentsMargins(0, 0, 0, 0)
-        for g in groups:
-            box.addWidget(g)
-        box.addStretch(1)
+        columns = QHBoxLayout(root)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(16)
+
+        left_col = QVBoxLayout()
+        left_col.setSpacing(12)
+        right_col = QVBoxLayout()
+        right_col.setSpacing(12)
+        left_col.addWidget(groups[0])   # Batching & cache
+        left_col.addWidget(groups[2])   # Thinking / reasoning
+        left_col.addStretch(1)
+        right_col.addWidget(groups[1])  # Sampling
+        right_col.addWidget(groups[3])  # Server
+        right_col.addWidget(groups[4])  # Extra
+        right_col.addStretch(1)
+        columns.addLayout(left_col, 1)
+        columns.addLayout(right_col, 1)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidget(root)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(16, 14, 16, 16)
+        outer.setSpacing(12)
         outer.addWidget(scroll)
 
         for widget in (

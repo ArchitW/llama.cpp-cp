@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from llama_cp.config import Config
@@ -23,10 +25,10 @@ from llama_cp.ui.runtime_tab import RuntimeTab
 log = logging.getLogger(__name__)
 
 BADGE_STYLES = {
-    STOPPED: "color: #9aa0a6;",
-    STARTING: "color: #f0b429;",
-    RUNNING: "color: #34a853; font-weight: 600;",
-    ERROR: "color: #ea4335; font-weight: 600;",
+    STOPPED: "color: #9aa6b8; background: #1e222b; border: 1px solid #2d3340; border-radius: 10px; padding: 2px 10px; font-weight: 600;",
+    STARTING: "color: #e3b341; background: #2e2715; border: 1px solid #4a3d18; border-radius: 10px; padding: 2px 10px; font-weight: 600;",
+    RUNNING: "color: #56d364; background: #17301f; border: 1px solid #24512f; border-radius: 10px; padding: 2px 10px; font-weight: 600;",
+    ERROR: "color: #ff7b72; background: #331d1f; border: 1px solid #5a2b2e; border-radius: 10px; padding: 2px 10px; font-weight: 600;",
 }
 
 
@@ -48,13 +50,20 @@ class MainWindow(QMainWindow):
         self.runtime_tab = RuntimeTab(config)
         self.logs_tab = LogsTab()
 
-        tabs = QTabWidget()
-        tabs.addTab(self.local_tab, "Local Models")
-        tabs.addTab(self.local_tab.advanced_tab, "Advanced Options")
-        tabs.addTab(self.hf_tab, "Hugging Face")
-        tabs.addTab(self.runtime_tab, "llama.cpp")
-        tabs.addTab(self.logs_tab, "Logs")
-        self.setCentralWidget(tabs)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.addTab(self.local_tab, "Local Models")
+        self.tabs.addTab(self.local_tab.advanced_tab, "Advanced Options")
+        self.tabs.addTab(self.hf_tab, "Hugging Face")
+        self.tabs.addTab(self.runtime_tab, "llama.cpp")
+        self.tabs.addTab(self.logs_tab, "Logs")
+
+        central = QWidget()
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(14, 10, 14, 8)
+        central_layout.setSpacing(0)
+        central_layout.addWidget(self.tabs)
+        self.setCentralWidget(central)
 
         self._build_status_bar()
         self._connect_signals()

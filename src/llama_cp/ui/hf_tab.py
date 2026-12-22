@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -85,11 +86,21 @@ class HfTab(QWidget):
         self.token_edit.setToolTip("Stored in ~/.config/llama-control-panel/config.json")
         self.token_edit.editingFinished.connect(self._save_token)
 
-        search_row = QHBoxLayout()
+        search_card = QFrame()
+        search_card.setObjectName("card")
+        search_row = QHBoxLayout(search_card)
+        search_row.setContentsMargins(14, 10, 14, 10)
+        search_row.setSpacing(8)
+        self.search_button.setObjectName("primaryButton")
+        token_label = QLabel("Token")
+        token_label.setObjectName("fieldLabel")
+        self.token_edit.setMaximumWidth(240)
+        self.query_edit.setMinimumHeight(30)
+        self.token_edit.setMinimumHeight(30)
         search_row.addWidget(self.query_edit, 3)
         search_row.addWidget(self.search_button)
-        search_row.addSpacing(12)
-        search_row.addWidget(QLabel("Token"))
+        search_row.addSpacing(8)
+        search_row.addWidget(token_label)
         search_row.addWidget(self.token_edit, 1)
 
         self.repo_table = QTableWidget(0, 4)
@@ -98,7 +109,11 @@ class HfTab(QWidget):
         self.repo_table.setSelectionMode(QTableWidget.SingleSelection)
         self.repo_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.repo_table.verticalHeader().setVisible(False)
+        self.repo_table.verticalHeader().setDefaultSectionSize(38)
+        self.repo_table.setAlternatingRowColors(True)
+        self.repo_table.setShowGrid(False)
         repo_header = self.repo_table.horizontalHeader()
+        repo_header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         repo_header.setSectionResizeMode(0, QHeaderView.Stretch)
         for column in (1, 2, 3):
             repo_header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
@@ -113,31 +128,50 @@ class HfTab(QWidget):
         )
         self.files_table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.files_table.verticalHeader().setVisible(False)
+        self.files_table.verticalHeader().setDefaultSectionSize(40)
+        self.files_table.setAlternatingRowColors(True)
+        self.files_table.setShowGrid(False)
         files_header = self.files_table.horizontalHeader()
+        files_header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         files_header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for column in (1, 2, 3):
+        for column in (1, 2):
             files_header.setSectionResizeMode(column, QHeaderView.ResizeToContents)
+        files_header.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.files_table.setColumnWidth(3, 112)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
+        self.progress_bar.setFixedHeight(18)
         self.status_label = QLabel("Idle")
+        self.status_label.setObjectName("mutedLabel")
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setEnabled(False)
         self.cancel_button.clicked.connect(self._cancel_download)
 
-        download_row = QHBoxLayout()
+        download_card = QFrame()
+        download_card.setObjectName("card")
+        download_row = QHBoxLayout(download_card)
+        download_row.setContentsMargins(14, 10, 14, 10)
+        download_row.setSpacing(10)
         download_row.addWidget(self.progress_bar, 3)
         download_row.addWidget(self.status_label, 2)
         download_row.addWidget(self.cancel_button)
 
+        repo_label = QLabel("Repositories")
+        repo_label.setObjectName("sectionTitle")
+        files_label = QLabel("GGUF files in selected repository")
+        files_label.setObjectName("sectionTitle")
+
         layout = QVBoxLayout(self)
-        layout.addLayout(search_row)
-        layout.addWidget(QLabel("Repositories"))
+        layout.setContentsMargins(16, 14, 16, 16)
+        layout.setSpacing(10)
+        layout.addWidget(search_card)
+        layout.addWidget(repo_label)
         layout.addWidget(self.repo_table, 3)
-        layout.addWidget(QLabel("GGUF files in selected repository"))
+        layout.addWidget(files_label)
         layout.addWidget(self.files_table, 2)
-        layout.addLayout(download_row)
+        layout.addWidget(download_card)
 
     def _save_token(self) -> None:
         self.config.hf_token = self.token_edit.text()
@@ -224,15 +258,15 @@ class HfTab(QWidget):
             fit = fits_in_vram(row["size"], self._vram_total_gib)
             formula = "Formula: file size × 1.3 < total VRAM"
             if fit is None:
-                text, color, tip = "—", "#9aa0a6", f"Total VRAM unknown (no NVIDIA GPU detected).\n{formula}"
+                text, color, tip = "—", "#9aa6b8", f"Total VRAM unknown (no NVIDIA GPU detected).\n{formula}"
             else:
                 needed = human_size(int(row["size"] * 1.3))
                 vram = f"{self._vram_total_gib:.1f} GB"
                 if fit:
-                    text, color = "Yes", "#34a853"
+                    text, color = "Yes", "#56d364"
                     tip = f"Fits: needs about {needed} of VRAM.\n{formula}\n({needed} < {vram})"
                 else:
-                    text, color = "No", "#ea4335"
+                    text, color = "No", "#ff7b72"
                     tip = f"Too big: needs about {needed} of VRAM.\n{formula}\n({needed} ≥ {vram})"
             fit_item = QTableWidgetItem(text)
             fit_item.setForeground(QColor(color))
@@ -240,6 +274,7 @@ class HfTab(QWidget):
             self.files_table.setItem(row_index, 2, fit_item)
 
             download_button = QPushButton("Download")
+            download_button.setObjectName("tableAction")
             download_button.clicked.connect(
                 lambda _=False, name=row["filename"]: self._start_download(name)
             )
