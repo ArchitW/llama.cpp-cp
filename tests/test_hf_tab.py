@@ -55,4 +55,42 @@ check("col: tooltip states formula", "file size × 1.3 < total VRAM" in tab.file
 tab.set_vram_total_gib(0.0)
 check("col: unknown VRAM -> dash", tab.files_table.item(0, 2).text() == "—")
 
+# -- download progress aggregation (Xet creates two bars) ---------------
+
+import threading  # noqa: E402
+
+from llama_cp.hf_worker import DownloadCancelled, _progress_bar_class  # noqa: E402
+
+progress_events: list[tuple[int, int]] = []
+cancel_event = threading.Event()
+Bar = _progress_bar_class(cancel_event, lambda done, total: progress_events.append((done, total)))
+
+# Xet order: reconstruction bar first, transfer bar second.
+recon = Bar(total=1000, desc="model.gguf: reconstructing file")
+transfer = Bar(total=1000, desc="model.gguf: downloading bytes")
+transfer.update(600)      # network ahead
+recon.update(200)         # disk write lags -> must not drag progress back
+transfer.update(100)
+recon.update(450)         # still behind
+recon.update(350)         # reaches total
+transfer.update(300)      # over-count must be clamped
+
+check("progress: reports bytes", len(progress_events) > 0)
+check(
+    "progress: monotonic across both bars",
+    all(b[0] >= a[0] for a, b in zip(progress_events, progress_events[1:])),
+    progress_events,
+)
+check("progress: total stays fixed", all(total == 1000 for _, total in progress_events), progress_events)
+check("progress: final reaches 100%", progress_events[-1] == (1000, 1000), progress_events)
+
+# cancellation aborts from inside the bar hook
+cancel_event.set()
+cancelled = False
+try:
+    transfer.update(1)
+except DownloadCancelled:
+    cancelled = True
+check("progress: cancel raises DownloadCancelled", cancelled)
+
 finish()

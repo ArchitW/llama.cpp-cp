@@ -45,7 +45,18 @@ def friendly_error(exc: Exception) -> str:
 
 
 def _progress_bar_class(cancel_event: threading.Event, on_update) -> type[base_tqdm]:
-    """tqdm subclass that reports progress and aborts when cancel is requested."""
+    """tqdm subclass that reports progress and aborts when cancel is requested.
+
+    huggingface_hub may create several progress bars for one download (Xet uses
+    one for network transfer and one for disk reconstruction). Reporting each
+    bar's counter independently makes the UI jump backwards when the lagging bar
+    updates. Aggregate all live bars into one monotonic byte counter instead.
+    """
+
+    lock = threading.Lock()
+    live: dict[int, base_tqdm] = {}
+    known_total = 0
+    last = (-1, -1)
 
     class _ProgressBar(base_tqdm):
         def __init__(self, *args, **kwargs) -> None:
@@ -53,12 +64,27 @@ def _progress_bar_class(cancel_event: threading.Event, on_update) -> type[base_t
             kwargs.setdefault("leave", False)
             kwargs.setdefault("mininterval", PROGRESS_INTERVAL_S)
             super().__init__(*args, **kwargs)
+            nonlocal known_total
+            with lock:
+                live[id(self)] = self
+                if int(self.total or 0) > known_total:
+                    known_total = int(self.total or 0)
 
         def update(self, n=1):  # type: ignore[override]
             if cancel_event.is_set():
                 raise DownloadCancelled()
             super().update(n)
-            on_update(int(self.n), int(self.total or 0))
+            nonlocal last
+            with lock:
+                done = max((max(0, int(bar.n or 0)) for bar in live.values()), default=0)
+                total = known_total or max((int(bar.total or 0) for bar in live.values()), default=0)
+                if total > 0:
+                    done = min(done, total)
+                current = (done, total)
+                if current == last:
+                    return True
+                last = current
+                on_update(done, total)
             return True
 
     return _ProgressBar
